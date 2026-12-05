@@ -22,7 +22,7 @@
 // database, nooit in platte tekst; hetzelfde geldt voor de 2FA-code.
 
 const crypto = require('crypto');
-const { sign, maakSessionToken, getCookie, klopt } = require('./_lib/auth');
+const { sign, maakSessionToken, getCookie, klopt, requireSession } = require('./_lib/auth');
 const { sql, ensureSchema } = require('./_lib/db');
 const { sendEmail } = require('./_lib/email');
 const { esc, layout } = require('./_lib/email-templates');
@@ -48,6 +48,22 @@ function getBaseUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const host = req.headers.host;
   return `${proto}://${host}`;
+}
+
+// Alleen a-z, 0-9 en - toegestaan: dit komt terug in de inlog-URL
+// (?bedrijf=<slug>) van het nieuwe bedrijf, moet dus URL-vriendelijk zijn.
+const SLUG_REGEX = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+function toBedrijfRecord(row) {
+  return {
+    id: String(row.id),
+    naam: row.naam,
+    slug: row.slug,
+    status: row.status,
+    contactEmail: row.contact_email,
+    isPlatformbeheerder: row.is_platformbeheerder,
+    aangemaaktOp: row.aangemaakt_op
+  };
 }
 
 async function vindBedrijf(slug) {
@@ -201,6 +217,125 @@ async function verifieerTweedeStapCode(req, res, code) {
   res.status(200).json({ ok: true });
 }
 
+// Platform-tabblad (fase 0, stap 4): alleen zichtbaar/bruikbaar voor het
+// platformbeheerder-account (RJ Bouwgroep), zie isPlatformbeheerder op de
+// sessie. Zit in dit bestand i.p.v. een eigen api/platform.js, vanwege de
+// limiet van 12 serverless functions op het Vercel Hobby-plan — dit project
+// zit daar al tegenaan.
+async function handlePlatformBedrijven(req, res, sessie) {
+  if (!sessie.isPlatformbeheerder) {
+    res.status(403).json({ error: 'Niet toegestaan' });
+    return;
+  }
+  try {
+    await ensureSchema();
+    const { rows } = await sql`
+      SELECT id, naam, slug, status, contact_email, is_platformbeheerder, aangemaakt_op
+      FROM bedrijven ORDER BY aangemaakt_op ASC
+    `;
+    res.status(200).json({ bedrijven: rows.map(toBedrijfRecord) });
+  } catch (err) {
+    console.error('Ophalen bedrijven (platform) mislukt:', err);
+    res.status(502).json({ error: 'Ophalen mislukt', detail: String(err && err.message || err) });
+  }
+}
+
+// Nieuw bedrijf aanmaken: wachtwoord_hash via pgcrypto (zelfde als bij het
+// eigen wachtwoord van RJ Bouwgroep) en een eigen, willekeurige sessie_secret
+// — precies dezelfde kolommen als de bestaande backfill-migratie in db.js,
+// nu voor een echt nieuw bedrijf i.p.v. RJ Bouwgroep zelf.
+async function handlePlatformNieuwBedrijf(req, res, sessie, invoer) {
+  if (!sessie.isPlatformbeheerder) {
+    res.status(403).json({ error: 'Niet toegestaan' });
+    return;
+  }
+
+  const naam = typeof invoer.naam === 'string' ? invoer.naam.trim() : '';
+  const slug = typeof invoer.slug === 'string' ? invoer.slug.trim().toLowerCase() : '';
+  const contactEmail = typeof invoer.contactEmail === 'string' ? invoer.contactEmail.trim() : '';
+  const wachtwoord = typeof invoer.wachtwoord === 'string' ? invoer.wachtwoord : '';
+
+  if (!naam || !SLUG_REGEX.test(slug) || slug.length < 2 || slug.length > 40 || !contactEmail.includes('@') || wachtwoord.length < 8) {
+    res.status(400).json({
+      error: 'Vul een naam, een geldige slug (alleen a-z, 0-9 en -, 2 tot 40 tekens), een e-mailadres en een wachtwoord van minstens 8 tekens in.'
+    });
+    return;
+  }
+
+  try {
+    await ensureSchema();
+
+    const { rows: bestaand } = await sql`SELECT id FROM bedrijven WHERE slug = ${slug}`;
+    if (bestaand.length) {
+      res.status(409).json({ error: 'Deze slug is al in gebruik — kies een andere.' });
+      return;
+    }
+
+    const { rows } = await sql`
+      INSERT INTO bedrijven (naam, slug, contact_email, wachtwoord_hash, sessie_secret, status)
+      VALUES (${naam}, ${slug}, ${contactEmail}, crypt(${wachtwoord}, gen_salt('bf')), encode(gen_random_bytes(32), 'hex'), 'actief')
+      RETURNING id, naam, slug, status, contact_email, is_platformbeheerder, aangemaakt_op
+    `;
+    const nieuw = rows[0];
+
+    // Welkomstmail met de inlog-URL — mislukt dit (bv. e-mail niet
+    // geconfigureerd), dan is het bedrijf alsnog aangemaakt; de
+    // platformbeheerder kan de inloggegevens dan nog zelf doorgeven.
+    try {
+      const loginUrl = `${getBaseUrl(req)}/login.html?bedrijf=${encodeURIComponent(slug)}`;
+      await sendEmail({
+        to: contactEmail,
+        subject: `Welkom — toegang tot het ${naam}-dashboard`,
+        html: layout({
+          title: 'Welkom',
+          logoUrl: `${getBaseUrl(req)}/assets/logo-web.png`,
+          bodyHtml:
+            `<p>Er is een dashboard-account voor <strong>${esc(naam)}</strong> aangemaakt.</p>` +
+            `<p>Inloggen kan via: <a href="${esc(loginUrl)}">${esc(loginUrl)}</a><br>Gebruik het wachtwoord dat bij het aanmaken is ingesteld.</p>`
+        })
+      });
+    } catch (err) {
+      console.error('Versturen welkomstmail (platform) mislukt:', err);
+    }
+
+    res.status(200).json({ bedrijf: toBedrijfRecord(nieuw) });
+  } catch (err) {
+    console.error('Aanmaken bedrijf (platform) mislukt:', err);
+    res.status(502).json({ error: 'Aanmaken mislukt', detail: String(err && err.message || err) });
+  }
+}
+
+// Status van een ander bedrijf wijzigen (actief/geblokkeerd) — géén harde
+// delete: zie de toelichting bij bedrijf_id in db.js (nooit cascaderen vanaf
+// bedrijven). Het platformbeheerder-account zelf kan hier nooit mee
+// geraakt worden, anders kan de platformbeheerder zichzelf buitensluiten.
+async function handlePlatformBedrijfStatus(req, res, sessie, bedrijfId, nieuweStatus) {
+  if (!sessie.isPlatformbeheerder) {
+    res.status(403).json({ error: 'Niet toegestaan' });
+    return;
+  }
+  if (!['actief', 'geblokkeerd'].includes(nieuweStatus)) {
+    res.status(400).json({ error: 'status moet "actief" of "geblokkeerd" zijn' });
+    return;
+  }
+  try {
+    await ensureSchema();
+    const { rows } = await sql`
+      UPDATE bedrijven SET status = ${nieuweStatus}
+      WHERE id = ${bedrijfId} AND is_platformbeheerder = false
+      RETURNING id, naam, slug, status, contact_email, is_platformbeheerder, aangemaakt_op
+    `;
+    if (!rows.length) {
+      res.status(404).json({ error: 'Bedrijf niet gevonden (of dit is het platformbeheer-account zelf, dat kan niet geblokkeerd worden).' });
+      return;
+    }
+    res.status(200).json({ bedrijf: toBedrijfRecord(rows[0]) });
+  } catch (err) {
+    console.error('Bijwerken status bedrijf (platform) mislukt:', err);
+    res.status(502).json({ error: 'Bijwerken mislukt', detail: String(err && err.message || err) });
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.method === 'DELETE') {
     res.setHeader(
@@ -214,8 +349,38 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  // "Wie ben ik" (elk ingelogd bedrijf) en het Platform-tabblad (alleen de
+  // platformbeheerder) — allebei vereisen een geldige sessie, in
+  // tegenstelling tot de inlogstappen onder POST hieronder.
+  if (req.method === 'GET') {
+    const sessie = await requireSession(req, res);
+    if (!sessie) return;
+
+    if (req.query.platformBedrijven === '1') {
+      await handlePlatformBedrijven(req, res, sessie);
+      return;
+    }
+
+    res.status(200).json({ naam: sessie.naam, slug: sessie.slug, isPlatformbeheerder: sessie.isPlatformbeheerder });
+    return;
+  }
+
+  if (req.method === 'PATCH') {
+    const sessie = await requireSession(req, res);
+    if (!sessie) return;
+
+    const body = req.body || {};
+    const bedrijfId = parseInt(body.platformBedrijfId, 10);
+    if (!bedrijfId) {
+      res.status(400).json({ error: 'platformBedrijfId is verplicht' });
+      return;
+    }
+    await handlePlatformBedrijfStatus(req, res, sessie, bedrijfId, body.status);
+    return;
+  }
+
   if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST, DELETE');
+    res.setHeader('Allow', 'GET, POST, PATCH, DELETE');
     res.status(405).json({ error: 'Method not allowed' });
     return;
   }
@@ -231,6 +396,17 @@ module.exports = async function handler(req, res) {
   }
 
   const body = req.body || {};
+
+  // Platform: nieuw bedrijf aanmaken — vereist een sessie van de
+  // platformbeheerder, dus dit staat vóór de inlogstappen hieronder (die
+  // juist GEEN sessie hebben of nodig hebben).
+  if (body.platformNieuwBedrijf && typeof body.platformNieuwBedrijf === 'object') {
+    const sessie = await requireSession(req, res);
+    if (!sessie) return;
+    await handlePlatformNieuwBedrijf(req, res, sessie, body.platformNieuwBedrijf);
+    return;
+  }
+
   const ip = getClientIp(req);
 
   // Stap 2: er wordt een code ingevuld (i.p.v. een wachtwoord) — het
