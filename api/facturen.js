@@ -110,13 +110,13 @@ function meerwerkFormulierCode(id) {
 // zodat voorbeeld en factuur altijd hetzelfde tonen. Geeft '' terug (niet
 // null) als er geen formulier gekozen is, zodat de aanroeper altijd gewoon
 // kan samenvoegen met de rest van de omschrijving.
-async function meerwerkFormulierReferentieHtml(meerwerkFormulierId, klantId) {
+async function meerwerkFormulierReferentieHtml(meerwerkFormulierId, klantId, bedrijfId) {
   if (!meerwerkFormulierId) return '';
   const { rows } = await sql`
     SELECT f.id, o.offerte_nummer
     FROM meerwerk_formulieren f
     LEFT JOIN offertes o ON o.id = f.offerte_id
-    WHERE f.id = ${meerwerkFormulierId} AND f.klant_id = ${klantId}
+    WHERE f.id = ${meerwerkFormulierId} AND f.klant_id = ${klantId} AND f.bedrijf_id = ${bedrijfId}
   `;
   if (!rows.length) return '';
   const code = meerwerkFormulierCode(rows[0].id);
@@ -325,16 +325,16 @@ function toPlanningRecord(row) {
   };
 }
 
-async function haalOfferteSamenvattingOp(offerteId) {
+async function haalOfferteSamenvattingOp(offerteId, bedrijfId) {
   const { rows: offerteRows } = await sql`
-    SELECT o.prijsregels FROM offertes o WHERE o.id = ${offerteId}
+    SELECT o.prijsregels FROM offertes o WHERE o.id = ${offerteId} AND o.bedrijf_id = ${bedrijfId}
   `;
   if (!offerteRows.length) return null;
   const offertePrijsregels = parsePrijsregels(offerteRows[0].prijsregels);
   const offerteTotaalIncl = berekenPrijsTotalen(offertePrijsregels).totaalIncl;
 
   const { rows: sumRows } = await sql`
-    SELECT COALESCE(SUM(bedrag_incl), 0) AS totaal FROM facturen WHERE offerte_id = ${offerteId}
+    SELECT COALESCE(SUM(bedrag_incl), 0) AS totaal FROM facturen WHERE offerte_id = ${offerteId} AND bedrijf_id = ${bedrijfId}
   `;
   const totaalGefactureerd = Number(sumRows[0].totaal) || 0;
   const openstaand = Math.max(0, Math.round((offerteTotaalIncl - totaalGefactureerd) * 100) / 100);
@@ -343,7 +343,7 @@ async function haalOfferteSamenvattingOp(offerteId) {
   // dit wat van de AL VERSTUURDE facturen nog niet betaald is — gaat er pas
   // af zodra een factuur op status "Betaald" wordt gezet.
   const { rows: saldoRows } = await sql`
-    SELECT COALESCE(SUM(bedrag_incl), 0) AS totaal FROM facturen WHERE offerte_id = ${offerteId} AND status <> 'Betaald'
+    SELECT COALESCE(SUM(bedrag_incl), 0) AS totaal FROM facturen WHERE offerte_id = ${offerteId} AND bedrijf_id = ${bedrijfId} AND status <> 'Betaald'
   `;
   const openstaandSaldo = Math.round((Number(saldoRows[0].totaal) || 0) * 100) / 100;
 
@@ -360,18 +360,18 @@ async function haalOfferteSamenvattingOp(offerteId) {
 // voor de factuurpartij van de klant erachter) — een kale, direct
 // aanroepbare variant van de GET ?volgende=1-route hierboven, voor gebruik
 // door de dagelijkse cron-taak (die geen HTTP-aanroep naar zichzelf doet).
-async function volgendFactuurNummerVoorOfferte(offerteId) {
+async function volgendFactuurNummerVoorOfferte(offerteId, bedrijfId) {
   const { rows } = await sql`
-    SELECT k.factuurpartij FROM offertes o JOIN klanten k ON k.id = o.klant_id WHERE o.id = ${offerteId}
+    SELECT k.factuurpartij FROM offertes o JOIN klanten k ON k.id = o.klant_id WHERE o.id = ${offerteId} AND o.bedrijf_id = ${bedrijfId}
   `;
   const factuurpartij = rows.length ? rows[0].factuurpartij : null;
   const { rows: nrRows } = factuurpartij
     ? await sql`
         SELECT f.factuur_nummer FROM facturen f
         JOIN klanten k ON k.id = f.klant_id
-        WHERE f.factuur_nummer IS NOT NULL AND k.factuurpartij = ${factuurpartij}
+        WHERE f.factuur_nummer IS NOT NULL AND k.factuurpartij = ${factuurpartij} AND f.bedrijf_id = ${bedrijfId}
       `
-    : await sql`SELECT factuur_nummer FROM facturen WHERE factuur_nummer IS NOT NULL`;
+    : await sql`SELECT factuur_nummer FROM facturen WHERE factuur_nummer IS NOT NULL AND bedrijf_id = ${bedrijfId}`;
   return volgendeFactuurNummer(nrRows.map((r) => r.factuur_nummer));
 }
 
@@ -380,12 +380,12 @@ async function volgendFactuurNummerVoorOfferte(offerteId) {
 // dashboard als de dagelijkse cron-taak die geplande termijnen (zie
 // factuur_planningen) omzet in echte facturen. err.validation=true betekent
 // een gebruikersfout (aanroeper geeft dan 400/404 i.p.v. 502 terug).
-async function maakTermijnFactuur({ offerteId, percentage, omschrijving, factuurNummer, datumFactuur, vervaldatum }) {
+async function maakTermijnFactuur({ offerteId, percentage, omschrijving, factuurNummer, datumFactuur, vervaldatum, bedrijfId }) {
   const { rows } = await sql`
     SELECT o.id, o.offerte_nummer, o.prijsregels, o.klant_id, k.klantnaam, k.adres, k.postcode, k.stad, k.project, k.factuurpartij
     FROM offertes o
     JOIN klanten k ON k.id = o.klant_id
-    WHERE o.id = ${offerteId}
+    WHERE o.id = ${offerteId} AND o.bedrijf_id = ${bedrijfId}
   `;
   if (!rows.length) {
     const err = new Error('Offerte niet gevonden');
@@ -421,7 +421,7 @@ async function maakTermijnFactuur({ offerteId, percentage, omschrijving, factuur
   }));
   const totalen = berekenPrijsTotalen(factuurPrijsregels);
 
-  const samenvatting = await haalOfferteSamenvattingOp(offerteId);
+  const samenvatting = await haalOfferteSamenvattingOp(offerteId, bedrijfId);
   if (totalen.totaalIncl > samenvatting.openstaand + 0.01) {
     const err = new Error(`Dit bedrag (€ ${formatEuro(totalen.totaalIncl)}) is hoger dan wat nog openstaat op deze offerte (€ ${formatEuro(samenvatting.openstaand)}).`);
     err.validation = true; err.status = 400;
@@ -434,10 +434,10 @@ async function maakTermijnFactuur({ offerteId, percentage, omschrijving, factuur
 
   const { rows: inserted } = await sql`
     INSERT INTO facturen
-      (klant_id, offerte_id, factuur_nummer, token, omschrijving, prijsregels, bedrag_excl, btw_bedrag, bedrag_incl, datum_factuur, vervaldatum)
+      (klant_id, offerte_id, factuur_nummer, token, omschrijving, prijsregels, bedrag_excl, btw_bedrag, bedrag_incl, datum_factuur, vervaldatum, bedrijf_id)
     VALUES
       (${offerte.klant_id}, ${offerteId}, ${factuurNummer}, ${token}, ${termijnLabel}, ${JSON.stringify(factuurPrijsregels)},
-       ${totalen.subtotaal}, ${totalen.btwTotaal}, ${totalen.totaalIncl}, ${datumFactuurFinal}, ${vervaldatumFinal})
+       ${totalen.subtotaal}, ${totalen.btwTotaal}, ${totalen.totaalIncl}, ${datumFactuurFinal}, ${vervaldatumFinal}, ${bedrijfId})
     RETURNING *
   `;
   return inserted[0];
@@ -446,12 +446,12 @@ async function maakTermijnFactuur({ offerteId, percentage, omschrijving, factuur
 // Gedeelde kern van het mailen van een (concept)factuur — gebruikt door
 // zowel de "Mail factuur"-knop in het dashboard als de cron-taak die een
 // geplande termijnfactuur na het aanmaken ook meteen verstuurt.
-async function stuurFactuurMailIntern({ factuurId, baseUrl, customBericht }) {
+async function stuurFactuurMailIntern({ factuurId, baseUrl, customBericht, bedrijfId }) {
   const { rows } = await sql`
     SELECT f.id, f.factuur_nummer, f.token, f.bedrag_incl, f.credit_van_factuur_id, k.klantnaam, k.email
     FROM facturen f
     JOIN klanten k ON k.id = f.klant_id
-    WHERE f.id = ${factuurId}
+    WHERE f.id = ${factuurId} AND f.bedrijf_id = ${bedrijfId}
   `;
   if (!rows.length) { const err = new Error('Factuur niet gevonden'); err.status = 404; throw err; }
   const factuur = rows[0];
@@ -498,7 +498,7 @@ async function stuurFactuurMailIntern({ factuurId, baseUrl, customBericht }) {
   const { rows: updated } = await sql`
     UPDATE facturen
     SET verzonden_op = now(), resend_email_id = ${emailResult.id || null}, mail_bounced_op = NULL, mail_bounce_reden = NULL
-    WHERE id = ${factuurId}
+    WHERE id = ${factuurId} AND bedrijf_id = ${bedrijfId}
     RETURNING verzonden_op
   `;
   return { verzondenOp: updated[0].verzonden_op };
@@ -646,16 +646,17 @@ async function handleCron(req, res) {
     `;
     for (const p of planningen) {
       try {
-        const factuurNummer = await volgendFactuurNummerVoorOfferte(p.offerte_id);
+        const factuurNummer = await volgendFactuurNummerVoorOfferte(p.offerte_id, p.bedrijf_id);
         const factuurRow = await maakTermijnFactuur({
           offerteId: p.offerte_id,
           percentage: Number(p.percentage),
           omschrijving: p.omschrijving,
           factuurNummer,
           datumFactuur: null,
-          vervaldatum: String(p.vervaldatum).slice(0, 10)
+          vervaldatum: String(p.vervaldatum).slice(0, 10),
+          bedrijfId: p.bedrijf_id
         });
-        await stuurFactuurMailIntern({ factuurId: factuurRow.id, baseUrl });
+        await stuurFactuurMailIntern({ factuurId: factuurRow.id, baseUrl, bedrijfId: p.bedrijf_id });
         await sql`UPDATE factuur_planningen SET status = 'verzonden', factuur_id = ${factuurRow.id}, fout = NULL WHERE id = ${p.id}`;
         resultaat.planningenVerzonden++;
       } catch (err) {
@@ -702,7 +703,8 @@ module.exports = async function handler(req, res) {
   // signature-verificatie, vóór requireSession dus.
   if (req.method === 'POST' && req.query.mailStatusWebhook === '1') { return handleMailStatusWebhook(req, res); }
 
-  if (!(await requireSession(req, res))) return;
+  const sessie = await requireSession(req, res);
+  if (!sessie) return;
 
   try {
     await ensureSchema();
@@ -723,11 +725,11 @@ module.exports = async function handler(req, res) {
         const klantIdVoorVolgende = parseInt(req.query.klant_id, 10);
         const offerteIdVoorVolgende = parseInt(req.query.offerte_id, 10);
         if (klantIdVoorVolgende) {
-          const { rows } = await sql`SELECT factuurpartij FROM klanten WHERE id = ${klantIdVoorVolgende}`;
+          const { rows } = await sql`SELECT factuurpartij FROM klanten WHERE id = ${klantIdVoorVolgende} AND bedrijf_id = ${sessie.bedrijfId}`;
           if (rows.length) factuurpartij = rows[0].factuurpartij;
         } else if (offerteIdVoorVolgende) {
           const { rows } = await sql`
-            SELECT k.factuurpartij FROM offertes o JOIN klanten k ON k.id = o.klant_id WHERE o.id = ${offerteIdVoorVolgende}
+            SELECT k.factuurpartij FROM offertes o JOIN klanten k ON k.id = o.klant_id WHERE o.id = ${offerteIdVoorVolgende} AND o.bedrijf_id = ${sessie.bedrijfId}
           `;
           if (rows.length) factuurpartij = rows[0].factuurpartij;
         }
@@ -736,9 +738,9 @@ module.exports = async function handler(req, res) {
           ? await sql`
               SELECT f.factuur_nummer FROM facturen f
               JOIN klanten k ON k.id = f.klant_id
-              WHERE f.factuur_nummer IS NOT NULL AND k.factuurpartij = ${factuurpartij}
+              WHERE f.factuur_nummer IS NOT NULL AND k.factuurpartij = ${factuurpartij} AND f.bedrijf_id = ${sessie.bedrijfId}
             `
-          : await sql`SELECT factuur_nummer FROM facturen WHERE factuur_nummer IS NOT NULL`;
+          : await sql`SELECT factuur_nummer FROM facturen WHERE factuur_nummer IS NOT NULL AND bedrijf_id = ${sessie.bedrijfId}`;
         res.status(200).json({ volgendeNummer: volgendeFactuurNummer(rows.map((r) => r.factuur_nummer)) });
       } catch (err) {
         console.error('Bepalen volgend factuurnummer mislukt:', err);
@@ -759,6 +761,7 @@ module.exports = async function handler(req, res) {
           LEFT JOIN offertes o ON o.id = f.offerte_id
           JOIN klanten k ON k.id = f.klant_id
           LEFT JOIN facturen orig ON orig.id = f.credit_van_factuur_id
+          WHERE f.bedrijf_id = ${sessie.bedrijfId}
           ORDER BY f.aangemaakt_op DESC
           LIMIT 200
         `;
@@ -794,7 +797,7 @@ module.exports = async function handler(req, res) {
           SELECT f.*, orig.factuur_nummer AS credit_van_nummer, orig.datum_factuur AS credit_van_datum
           FROM facturen f
           LEFT JOIN facturen orig ON orig.id = f.credit_van_factuur_id
-          WHERE f.klant_id = ${klantId} AND f.offerte_id IS NULL ORDER BY f.aangemaakt_op DESC
+          WHERE f.klant_id = ${klantId} AND f.offerte_id IS NULL AND f.bedrijf_id = ${sessie.bedrijfId} ORDER BY f.aangemaakt_op DESC
         `;
         res.status(200).json({ records: rows.map(toRecord) });
       } catch (err) {
@@ -814,11 +817,11 @@ module.exports = async function handler(req, res) {
         SELECT f.*, orig.factuur_nummer AS credit_van_nummer, orig.datum_factuur AS credit_van_datum
         FROM facturen f
         LEFT JOIN facturen orig ON orig.id = f.credit_van_factuur_id
-        WHERE f.offerte_id = ${offerteId} ORDER BY f.aangemaakt_op DESC
+        WHERE f.offerte_id = ${offerteId} AND f.bedrijf_id = ${sessie.bedrijfId} ORDER BY f.aangemaakt_op DESC
       `;
-      const samenvatting = await haalOfferteSamenvattingOp(offerteId);
+      const samenvatting = await haalOfferteSamenvattingOp(offerteId, sessie.bedrijfId);
       const { rows: planningRows } = await sql`
-        SELECT * FROM factuur_planningen WHERE offerte_id = ${offerteId} ORDER BY verstuurdatum ASC
+        SELECT * FROM factuur_planningen WHERE offerte_id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId} ORDER BY verstuurdatum ASC
       `;
       res.status(200).json({ records: rows.map(toRecord), samenvatting, planningen: planningRows.map(toPlanningRecord) });
     } catch (err) {
@@ -845,11 +848,11 @@ module.exports = async function handler(req, res) {
       try {
         const { rows: claimRows } = await sql`
           UPDATE facturen SET snelstart_status = 'bezig'
-          WHERE id = ${factuurId} AND snelstart_status IN ('niet_verstuurd', 'mislukt')
+          WHERE id = ${factuurId} AND bedrijf_id = ${sessie.bedrijfId} AND snelstart_status IN ('niet_verstuurd', 'mislukt')
           RETURNING id
         `;
         if (!claimRows.length) {
-          const { rows: bestaandeRows } = await sql`SELECT * FROM facturen WHERE id = ${factuurId}`;
+          const { rows: bestaandeRows } = await sql`SELECT * FROM facturen WHERE id = ${factuurId} AND bedrijf_id = ${sessie.bedrijfId}`;
           if (!bestaandeRows.length) { res.status(404).json({ error: 'Factuur niet gevonden' }); return; }
           res.status(409).json({
             error: bestaandeRows[0].snelstart_status === 'verstuurd'
@@ -863,7 +866,7 @@ module.exports = async function handler(req, res) {
         const { rows } = await sql`
           SELECT f.*, k.klantnaam, k.factuurpartij, k.adres AS klant_adres, k.postcode AS klant_postcode,
             k.stad AS klant_stad, k.email AS klant_email
-          FROM facturen f JOIN klanten k ON k.id = f.klant_id WHERE f.id = ${factuurId}
+          FROM facturen f JOIN klanten k ON k.id = f.klant_id WHERE f.id = ${factuurId} AND f.bedrijf_id = ${sessie.bedrijfId}
         `;
         const row = rows[0];
         const factuurVoorSnelstart = Object.assign(toRecord(row), {
@@ -908,7 +911,7 @@ module.exports = async function handler(req, res) {
           SELECT f.factuur_nummer, f.bedrag_incl, f.vervaldatum, k.klantnaam
           FROM facturen f
           JOIN klanten k ON k.id = f.klant_id
-          WHERE f.id = ${factuurId}
+          WHERE f.id = ${factuurId} AND f.bedrijf_id = ${sessie.bedrijfId}
         `;
         if (!rows.length) { res.status(404).json({ error: 'Factuur niet gevonden' }); return; }
         const f = rows[0];
@@ -968,7 +971,7 @@ module.exports = async function handler(req, res) {
 
       let origineel;
       try {
-        const { rows } = await sql`SELECT * FROM facturen WHERE id = ${origineelId}`;
+        const { rows } = await sql`SELECT * FROM facturen WHERE id = ${origineelId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!rows.length) { res.status(404).json({ error: 'Te crediteren factuur niet gevonden' }); return; }
         origineel = rows[0];
       } catch (err) {
@@ -992,10 +995,10 @@ module.exports = async function handler(req, res) {
         const { rows } = await sql`
           INSERT INTO facturen
             (klant_id, offerte_id, factuur_nummer, token, omschrijving, prijsregels, bedrag_excl, btw_bedrag, bedrag_incl,
-             datum_factuur, vervaldatum, credit_van_factuur_id, credit_reden)
+             datum_factuur, vervaldatum, credit_van_factuur_id, credit_reden, bedrijf_id)
           VALUES
             (${origineel.klant_id}, ${origineel.offerte_id}, ${factuurNummer}, ${token}, ${omschrijving}, ${JSON.stringify(genegeerdePrijsregels)},
-             ${totalen.subtotaal}, ${totalen.btwTotaal}, ${totalen.totaalIncl}, ${datumFactuur}, NULL, ${origineel.id}, ${reden})
+             ${totalen.subtotaal}, ${totalen.btwTotaal}, ${totalen.totaalIncl}, ${datumFactuur}, NULL, ${origineel.id}, ${reden}, ${sessie.bedrijfId})
           RETURNING *
         `;
         res.status(200).json({ record: toRecord(rows[0]) });
@@ -1013,7 +1016,7 @@ module.exports = async function handler(req, res) {
         // Optioneel: een handmatig getypte of AI-voorgestelde tekst (bv. een
         // betalingsherinnering, zie genereerHerinneringFactuurId hierboven)
         // i.p.v. het standaard "hierbij ontvangt u..."-bericht.
-        const result = await stuurFactuurMailIntern({ factuurId, baseUrl: getBaseUrl(req), customBericht: str(body.customBericht) });
+        const result = await stuurFactuurMailIntern({ factuurId, baseUrl: getBaseUrl(req), customBericht: str(body.customBericht), bedrijfId: sessie.bedrijfId });
         res.status(200).json({ ok: true, verzondenOp: result.verzondenOp });
       } catch (err) {
         console.error('Mailen factuur mislukt:', err);
@@ -1039,11 +1042,11 @@ module.exports = async function handler(req, res) {
       try {
         const { rows } = await sql`
           UPDATE facturen SET status = 'Betaald', betaald_op = now(), betaalmethode = 'handmatig'
-          WHERE id = ${factuurId} AND status <> 'Betaald'
+          WHERE id = ${factuurId} AND bedrijf_id = ${sessie.bedrijfId} AND status <> 'Betaald'
           RETURNING *
         `;
         if (!rows.length) {
-          const { rows: bestaand } = await sql`SELECT * FROM facturen WHERE id = ${factuurId}`;
+          const { rows: bestaand } = await sql`SELECT * FROM facturen WHERE id = ${factuurId} AND bedrijf_id = ${sessie.bedrijfId}`;
           if (!bestaand.length) { res.status(404).json({ error: 'Factuur niet gevonden' }); return; }
           // Al betaald (bv. dubbelklik of tweede tabblad) — geen fout, gewoon
           // de huidige (al betaalde) factuur teruggeven. Geen nieuwe
@@ -1087,7 +1090,7 @@ module.exports = async function handler(req, res) {
       }
 
       try {
-        const samenvatting = await haalOfferteSamenvattingOp(offerteId);
+        const samenvatting = await haalOfferteSamenvattingOp(offerteId, sessie.bedrijfId);
         if (!samenvatting) { res.status(404).json({ error: 'Offerte niet gevonden' }); return; }
 
         // De optelsom mag, samen met wat er al gepland staat, niet boven wat
@@ -1095,7 +1098,7 @@ module.exports = async function handler(req, res) {
         // directe termijnfactuur (zie maakTermijnFactuur), nu vooraf over de
         // hele nieuwe planning heen.
         const { rows: bestaandePlanningen } = await sql`
-          SELECT COALESCE(SUM(percentage), 0) AS totaal FROM factuur_planningen WHERE offerte_id = ${offerteId} AND status = 'gepland'
+          SELECT COALESCE(SUM(percentage), 0) AS totaal FROM factuur_planningen WHERE offerte_id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId} AND status = 'gepland'
         `;
         const alGepland = Number(bestaandePlanningen[0].totaal) || 0;
         const nieuwTotaal = schoneRegels.reduce((s, r) => s + r.percentage, 0);
@@ -1110,8 +1113,8 @@ module.exports = async function handler(req, res) {
         const ingevoegd = [];
         for (const r of schoneRegels) {
           const { rows } = await sql`
-            INSERT INTO factuur_planningen (offerte_id, percentage, omschrijving, verstuurdatum, vervaldatum)
-            VALUES (${offerteId}, ${r.percentage}, ${r.omschrijving}, ${r.verstuurdatum}, ${r.vervaldatum})
+            INSERT INTO factuur_planningen (offerte_id, percentage, omschrijving, verstuurdatum, vervaldatum, bedrijf_id)
+            VALUES (${offerteId}, ${r.percentage}, ${r.omschrijving}, ${r.verstuurdatum}, ${r.vervaldatum}, ${sessie.bedrijfId})
             RETURNING *
           `;
           ingevoegd.push(toPlanningRecord(rows[0]));
@@ -1140,7 +1143,7 @@ module.exports = async function handler(req, res) {
 
       let klant;
       try {
-        const { rows } = await sql`SELECT * FROM klanten WHERE id = ${klantId}`;
+        const { rows } = await sql`SELECT * FROM klanten WHERE id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!rows.length) { res.status(404).json({ error: 'Klant niet gevonden' }); return; }
         klant = rows[0];
       } catch (err) {
@@ -1178,7 +1181,7 @@ module.exports = async function handler(req, res) {
       // zelf nog een keer (en alleen daar) toevoegt. Alleen de hier
       // gerenderde PDF-vóórbeeld krijgt 'm alvast te zien, zodat voorbeeld en
       // uiteindelijke factuur er straks hetzelfde uitzien.
-      const formulierReferentieHtml = await meerwerkFormulierReferentieHtml(parseInt(body.meerwerkFormulierId, 10), klantId);
+      const formulierReferentieHtml = await meerwerkFormulierReferentieHtml(parseInt(body.meerwerkFormulierId, 10), klantId, sessie.bedrijfId);
 
       const prijsregels = schoonPrijsregels(body.prijsregels);
 
@@ -1237,11 +1240,11 @@ module.exports = async function handler(req, res) {
       // toegevoegd — niet al in het PDF-voorbeeld-antwoord hierboven (zie de
       // toelichting daar), zodat 'm nooit per ongeluk dubbel op de factuur
       // terechtkomt als de medewerker eerst een voorbeeld heeft gemaakt.
-      const formulierReferentieHtml = await meerwerkFormulierReferentieHtml(parseInt(body.meerwerkFormulierId, 10), klantId);
+      const formulierReferentieHtml = await meerwerkFormulierReferentieHtml(parseInt(body.meerwerkFormulierId, 10), klantId, sessie.bedrijfId);
       const werkzaamhedenHtml = (formulierReferentieHtml + werkzaamhedenBody) || null;
 
       try {
-        const { rows: klantRows } = await sql`SELECT id FROM klanten WHERE id = ${klantId}`;
+        const { rows: klantRows } = await sql`SELECT id FROM klanten WHERE id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!klantRows.length) { res.status(404).json({ error: 'Klant niet gevonden' }); return; }
       } catch (err) {
         console.error('Ophalen klant mislukt:', err);
@@ -1257,10 +1260,10 @@ module.exports = async function handler(req, res) {
       try {
         const { rows } = await sql`
           INSERT INTO facturen
-            (klant_id, offerte_id, factuur_nummer, token, omschrijving, prijsregels, bedrag_excl, btw_bedrag, bedrag_incl, datum_factuur, vervaldatum, werkzaamheden_html)
+            (klant_id, offerte_id, factuur_nummer, token, omschrijving, prijsregels, bedrag_excl, btw_bedrag, bedrag_incl, datum_factuur, vervaldatum, werkzaamheden_html, bedrijf_id)
           VALUES
             (${klantId}, NULL, ${factuurNummer}, ${token}, ${omschrijving}, ${JSON.stringify(prijsregels)},
-             ${totalen.subtotaal}, ${totalen.btwTotaal}, ${totalen.totaalIncl}, ${datumFactuur}, ${vervaldatum}, ${werkzaamhedenHtml})
+             ${totalen.subtotaal}, ${totalen.btwTotaal}, ${totalen.totaalIncl}, ${datumFactuur}, ${vervaldatum}, ${werkzaamhedenHtml}, ${sessie.bedrijfId})
           RETURNING *
         `;
         // Het gekozen meerwerkformulier (indien van toepassing) is nu
@@ -1274,7 +1277,7 @@ module.exports = async function handler(req, res) {
           await sql`
             UPDATE meerwerk_formulieren
             SET gesloten_op = COALESCE(gesloten_op, now()), gefactureerd_op = now()
-            WHERE id = ${meerwerkFormulierIdNum} AND klant_id = ${klantId}
+            WHERE id = ${meerwerkFormulierIdNum} AND klant_id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId}
           `;
         }
         res.status(200).json({ record: toRecord(rows[0]) });
@@ -1302,7 +1305,8 @@ module.exports = async function handler(req, res) {
         omschrijving: str(body.omschrijving),
         factuurNummer,
         datumFactuur: str(body.datumFactuur),
-        vervaldatum: str(body.vervaldatum)
+        vervaldatum: str(body.vervaldatum),
+        bedrijfId: sessie.bedrijfId
       });
       res.status(200).json({ record: toRecord(factuurRow) });
     } catch (err) {
@@ -1321,13 +1325,13 @@ module.exports = async function handler(req, res) {
     const planningId = parseInt((req.query && req.query.planningId) || deleteBody.planningId, 10);
     if (planningId) {
       try {
-        const { rows } = await sql`SELECT status FROM factuur_planningen WHERE id = ${planningId}`;
+        const { rows } = await sql`SELECT status FROM factuur_planningen WHERE id = ${planningId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!rows.length) { res.status(404).json({ error: 'Niet gevonden' }); return; }
         if (rows[0].status === 'verzonden') {
           res.status(409).json({ error: 'Deze termijn is al verzonden en kan niet meer verwijderd worden.' });
           return;
         }
-        await sql`DELETE FROM factuur_planningen WHERE id = ${planningId}`;
+        await sql`DELETE FROM factuur_planningen WHERE id = ${planningId} AND bedrijf_id = ${sessie.bedrijfId}`;
         res.status(200).json({ ok: true });
       } catch (err) {
         console.error('Verwijderen planning mislukt:', err);
@@ -1351,7 +1355,7 @@ module.exports = async function handler(req, res) {
       // (?bevestigBetaaldeVerwijdering=1) — nooit stilzwijgend.
       const bevestigd = (req.query && req.query.bevestigBetaaldeVerwijdering === '1')
         || deleteBody.bevestigBetaaldeVerwijdering === true;
-      const { rows: bestaande } = await sql`SELECT status FROM facturen WHERE id = ${id}`;
+      const { rows: bestaande } = await sql`SELECT status FROM facturen WHERE id = ${id} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!bestaande.length) {
         res.status(404).json({ error: 'Niet gevonden' });
         return;
@@ -1360,7 +1364,7 @@ module.exports = async function handler(req, res) {
         res.status(409).json({ error: 'Een betaalde factuur kan niet zonder bevestiging verwijderd worden.' });
         return;
       }
-      await sql`DELETE FROM facturen WHERE id = ${id}`;
+      await sql`DELETE FROM facturen WHERE id = ${id} AND bedrijf_id = ${sessie.bedrijfId}`;
       res.status(200).json({ ok: true });
     } catch (err) {
       console.error('Verwijderen factuur mislukt:', err);
