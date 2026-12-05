@@ -915,6 +915,12 @@
       <button type="button" id="verstuurdMenuBtn" class="more-menu-item">Verstuurde facturen</button>
       <button type="button" id="boekhoudingMenuBtn" class="more-menu-item">Boekhouding<span class="tab-badge" id="badgeBoekhouding" style="display:none;"></span></button>
       <button type="button" id="archiefMenuBtn" class="more-menu-item">Archief</button>
+      <!-- Alleen zichtbaar voor het platformbeheerder-account (RJ Bouwgroep
+           zelf) — zie de whoami-check bij het opstarten. Voor elk ander
+           aangesloten bedrijf blijft dit verborgen, precies zoals
+           afgesproken: één dashboard met een los tabblad dat alleen het
+           eigen account ziet, geen apart beheerderspaneel. -->
+      <button type="button" id="platformMenuBtn" class="more-menu-item" style="display:none;">Platform</button>
     </div>
     <button id="logoutBtn" type="button">Uitloggen</button>
   </div>
@@ -1125,6 +1131,47 @@
       <p class="klant-address" style="margin:0 0 10px;">Een verwijderd document is hier nog 30 dagen te herstellen, daarna verdwijnt het automatisch definitief.</p>
       <div id="prullenbakContent"><div class="state">Bezig met laden&hellip;</div></div>
     </div>
+  </section>
+
+  <!-- Platform: overzicht van alle aangesloten bedrijven + een nieuw bedrijf
+       aanmaken. Net als Archief/Cijfers/Boekhouding geen eigen knop in de
+       tab-nav, alleen bereikbaar via het ⋯-menu — en dat menu-item zelf
+       staat standaard verborgen (zie platformMenuBtn hierboven) en wordt
+       alleen getoond als whoami() meldt dat dit het
+       platformbeheerder-account is. -->
+  <section class="tab-panel" id="tab-platform" style="display:none;">
+    <button type="button" class="back-bar" id="terugVanuitPlatformBtn" style="margin-bottom:12px;">&#8249; Terug naar dashboard</button>
+
+    <button type="button" class="add-btn" id="addBedrijfBtn">+ Nieuw bedrijf</button>
+
+    <form class="klant-form" id="bedrijfForm" style="display:none;">
+      <h3>Nieuw bedrijf</h3>
+      <div>
+        <label for="b-naam">Bedrijfsnaam *</label>
+        <input type="text" id="b-naam" required>
+      </div>
+      <div class="klant-form-row">
+        <div>
+          <label for="b-slug">Slug (voor de inlog-link) *</label>
+          <input type="text" id="b-slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="40">
+        </div>
+        <div>
+          <label for="b-email">Contact-e-mailadres *</label>
+          <input type="email" id="b-email" required>
+        </div>
+      </div>
+      <div>
+        <label for="b-wachtwoord">Wachtwoord * (minstens 8 tekens)</label>
+        <input type="password" id="b-wachtwoord" required minlength="8" autocomplete="new-password">
+      </div>
+      <p class="form-error" id="bedrijfFormError">Er ging iets mis. Probeer het opnieuw.</p>
+      <div class="klant-form-actions">
+        <button type="submit" id="saveBedrijfBtn">Bedrijf aanmaken</button>
+        <button type="button" id="cancelBedrijfBtn">Annuleren</button>
+      </div>
+    </form>
+
+    <div id="platformContent"><div class="state">Bezig met laden&hellip;</div></div>
   </section>
 </main>
 
@@ -1525,6 +1572,7 @@
     document.getElementById('tab-archief').style.display = tab === 'archief' ? '' : 'none';
     document.getElementById('tab-verstuurde-facturen').style.display = tab === 'verstuurde-facturen' ? '' : 'none';
     document.getElementById('tab-cijfers').style.display = tab === 'cijfers' ? '' : 'none';
+    document.getElementById('tab-platform').style.display = tab === 'platform' ? '' : 'none';
     document.getElementById('tabBtnAanvragen').classList.toggle('active', tab === 'aanvragen');
     document.getElementById('tabBtnKlanten').classList.toggle('active', tab === 'klanten');
     document.getElementById('tabBtnOffertes').classList.toggle('active', tab === 'offertes');
@@ -2270,6 +2318,20 @@
   // doorheen hoeft te klikken.
   loadAlleFacturen();
   loadAlleOffertes();
+
+  // Wie ben ik? Alleen om te weten of dit het platformbeheerder-account is
+  // (RJ Bouwgroep) — zo niet, dan blijft het Platform-menu-item verborgen en
+  // ziet een aangesloten bedrijf dit gedeelte helemaal niet. Mislukt dit
+  // (bv. netwerkstoring), dan blijft het gewoon verborgen; geen reden om de
+  // rest van het dashboard te blokkeren.
+  fetch('/api/auth')
+    .then(function (res) { return res.ok ? res.json() : null; })
+    .then(function (data) {
+      if (data && data.isPlatformbeheerder) {
+        document.getElementById('platformMenuBtn').style.display = '';
+      }
+    })
+    .catch(function () {});
 
   /* ---------- Klanten ---------- */
   // Klantenlijst versus klant-detail: renderKlanten() toont ofwel een
@@ -7562,11 +7624,17 @@
     document.getElementById('moreMenu').style.display = 'none';
     switchTab('boekhouding');
   });
-  // De drie ⋯-schermen keren terug naar het tabblad waar je vandaan kwam.
+  document.getElementById('platformMenuBtn').addEventListener('click', function () {
+    document.getElementById('moreMenu').style.display = 'none';
+    switchTab('platform');
+    loadPlatformBedrijven();
+  });
+  // De ⋯-schermen keren terug naar het tabblad waar je vandaan kwam.
   function terugNaarLaatsteTabblad() { switchTab(startTabblad()); }
   document.getElementById('terugVanuitArchiefBtn').addEventListener('click', terugNaarLaatsteTabblad);
   document.getElementById('terugVanuitCijfersBtn').addEventListener('click', terugNaarLaatsteTabblad);
   document.getElementById('terugVanuitBoekhoudingBtn').addEventListener('click', terugNaarLaatsteTabblad);
+  document.getElementById('terugVanuitPlatformBtn').addEventListener('click', terugNaarLaatsteTabblad);
 
   /* ---------- Facturen (overzicht over alle klanten) ---------- */
   function fmtDateOnly(datumStr) {
@@ -10974,6 +11042,179 @@
       .catch(function () {
         showAlert('Herstellen mislukt. Probeer het opnieuw.', 'error');
         btn.disabled = false;
+      });
+  });
+
+  /* ---------- Platform (alleen platformbeheerder-account) ----------
+     Overzicht van alle aangesloten bedrijven + een nieuw bedrijf aanmaken.
+     Eén gedeeld /api/auth-endpoint (zie api/auth.js) i.p.v. een eigen
+     api/platform.js, vanwege de limiet van 12 serverless functions op het
+     Vercel Hobby-plan — dit project zit daar al tegenaan. */
+  var allePlatformBedrijven = [];
+
+  function loadPlatformBedrijven() {
+    var content = document.getElementById('platformContent');
+    fetch('/api/auth?platformBedrijven=1')
+      .then(function (res) {
+        if (res.status === 401) { redirectToLogin(); return null; }
+        return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+      })
+      .then(function (result) {
+        if (!result) return;
+        if (!result.ok) {
+          content.innerHTML = '<div class="state">Kan de bedrijven niet ophalen' + ((result.data && result.data.detail) ? ' (' + esc(result.data.detail) + ')' : '') + '.</div>';
+          return;
+        }
+        allePlatformBedrijven = result.data.bedrijven || [];
+        renderPlatformBedrijven();
+      })
+      .catch(function () {
+        content.innerHTML = '<div class="state">Kan de bedrijven niet ophalen. Probeer de pagina te vernieuwen.</div>';
+      });
+  }
+
+  function renderPlatformBedrijven() {
+    var content = document.getElementById('platformContent');
+    if (!content) return;
+    if (!allePlatformBedrijven.length) {
+      content.innerHTML = '<div class="state">Nog geen bedrijven aangemaakt.</div>';
+      return;
+    }
+    content.innerHTML = allePlatformBedrijven.map(function (b) {
+      var statusLabel = b.status === 'actief' ? 'Actief' : 'Geblokkeerd';
+      var statusKleur = b.status === 'actief' ? 'var(--gold-bright)' : 'var(--danger, #c0392b)';
+      var loginUrl = 'login.html?bedrijf=' + encodeURIComponent(b.slug);
+      return (
+        '<div class="doc-item">' +
+          '<div class="info"><strong>' + esc(b.naam) + '</strong>' + (b.isPlatformbeheerder ? ' &middot; platformbeheerder' : '') +
+            ' &middot; <span style="color:' + statusKleur + ';">' + statusLabel + '</span>' +
+            '<div style="color:var(--muted-2);font-size:12px;">' +
+              esc(b.contactEmail || '(geen contact-e-mailadres)') + ' &middot; ' +
+              '<a href="' + esc(loginUrl) + '" target="_blank" rel="noopener">' + esc(loginUrl) + '</a> &middot; ' +
+              'Aangemaakt op ' + esc(fmtDate(b.aangemaaktOp)) +
+            '</div>' +
+          '</div>' +
+          (b.isPlatformbeheerder ? '' :
+            '<div class="doc-actions">' +
+              '<button type="button" class="mini-btn" data-bedrijf-status="' + esc(b.id) + '" data-nieuwe-status="' + (b.status === 'actief' ? 'geblokkeerd' : 'actief') + '">' +
+                (b.status === 'actief' ? 'Blokkeren' : 'Activeren') +
+              '</button>' +
+            '</div>'
+          ) +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  document.getElementById('platformContent').addEventListener('click', function (e) {
+    var bedrijfId = e.target.getAttribute('data-bedrijf-status');
+    if (!bedrijfId) return;
+    var nieuweStatus = e.target.getAttribute('data-nieuwe-status');
+    var bedrijf = allePlatformBedrijven.find(function (b) { return b.id === bedrijfId; });
+    var vraag = nieuweStatus === 'geblokkeerd'
+      ? 'Weet je zeker dat je "' + (bedrijf ? bedrijf.naam : 'dit bedrijf') + '" wilt blokkeren? Ze kunnen dan niet meer inloggen.'
+      : 'Weet je zeker dat je "' + (bedrijf ? bedrijf.naam : 'dit bedrijf') + '" weer wilt activeren?';
+    customConfirm(vraag, { danger: nieuweStatus === 'geblokkeerd' }).then(function (bevestigd) {
+      if (!bevestigd) return;
+      var btn = e.target;
+      btn.disabled = true;
+      fetch('/api/auth', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platformBedrijfId: bedrijfId, status: nieuweStatus })
+      })
+        .then(function (res) {
+          if (res.status === 401) { redirectToLogin(); return null; }
+          return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+        })
+        .then(function (result) {
+          if (!result) return;
+          if (!result.ok) { showAlert((result.data && result.data.error) || 'Bijwerken mislukt.', 'error'); btn.disabled = false; return; }
+          var idx = allePlatformBedrijven.findIndex(function (b) { return b.id === bedrijfId; });
+          if (idx !== -1) allePlatformBedrijven[idx] = result.data.bedrijf;
+          renderPlatformBedrijven();
+        })
+        .catch(function () {
+          showAlert('Bijwerken mislukt. Probeer het opnieuw.', 'error');
+          btn.disabled = false;
+        });
+    });
+  });
+
+  document.getElementById('addBedrijfBtn').addEventListener('click', function () {
+    document.getElementById('bedrijfForm').style.display = 'grid';
+    document.getElementById('addBedrijfBtn').style.display = 'none';
+    document.getElementById('b-naam').focus();
+  });
+
+  // Slug automatisch invullen op basis van de bedrijfsnaam, zolang de
+  // gebruiker de slug nog niet zelf heeft aangeraakt — typ je daar zelf iets
+  // in, dan stopt het automatisch meegaan (zelfde soort gemak als bv. een
+  // paginatitel die een eigen URL-slug voorstelt, zonder de controle weg te
+  // nemen).
+  var slugHandmatigGewijzigd = false;
+  document.getElementById('b-slug').addEventListener('input', function () { slugHandmatigGewijzigd = true; });
+  document.getElementById('b-naam').addEventListener('input', function (e) {
+    if (slugHandmatigGewijzigd) return;
+    document.getElementById('b-slug').value = e.target.value
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  });
+
+  document.getElementById('cancelBedrijfBtn').addEventListener('click', function () {
+    document.getElementById('bedrijfForm').reset();
+    document.getElementById('bedrijfForm').style.display = 'none';
+    document.getElementById('addBedrijfBtn').style.display = '';
+    document.getElementById('bedrijfFormError').classList.remove('visible');
+    slugHandmatigGewijzigd = false;
+  });
+
+  document.getElementById('bedrijfForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var errorEl = document.getElementById('bedrijfFormError');
+    errorEl.classList.remove('visible');
+    var saveBtn = document.getElementById('saveBedrijfBtn');
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Bezig…';
+
+    var payload = {
+      platformNieuwBedrijf: {
+        naam: document.getElementById('b-naam').value,
+        slug: document.getElementById('b-slug').value,
+        contactEmail: document.getElementById('b-email').value,
+        wachtwoord: document.getElementById('b-wachtwoord').value
+      }
+    };
+
+    fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+      .then(function (res) {
+        if (res.status === 401) { redirectToLogin(); return null; }
+        return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+      })
+      .then(function (result) {
+        if (!result) return;
+        if (!result.ok) throw new Error((result.data && (result.data.detail || result.data.error)) || 'fout');
+        allePlatformBedrijven.push(result.data.bedrijf);
+        renderPlatformBedrijven();
+        document.getElementById('bedrijfForm').reset();
+        document.getElementById('bedrijfForm').style.display = 'none';
+        document.getElementById('addBedrijfBtn').style.display = '';
+        slugHandmatigGewijzigd = false;
+        showAlert('Bedrijf "' + result.data.bedrijf.naam + '" aangemaakt.', 'success');
+      })
+      .catch(function (err) {
+        errorEl.textContent = err.message;
+        errorEl.classList.add('visible');
+      })
+      .finally(function () {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Bedrijf aanmaken';
       });
   });
 
