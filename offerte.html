@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" href="assets/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="assets/favicon-16x16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Uw offerte | RJ Bouwgroep</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500,600&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0f0d; --bg-alt:#141a17; --card:#161c19; --card-border:#262e29;
+    --gold:#c9a45c; --gold-bright:#e0bd77; --text:#f3efe7; --muted:#9ba39d;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;background:var(--bg);color:var(--text);font-family:'Work Sans',sans-serif;line-height:1.6;
+    padding:12px 12px 60px;
+  }
+  .wrap{max-width:900px;margin:0 auto;}
+  .state{text-align:center;color:var(--muted);padding:80px 20px;font-size:14px;}
+  .offerte-box{
+    background:#fff;color:#111;border-radius:10px;padding:0;margin-bottom:20px;overflow:hidden;
+    border:1px solid #e2ded4;
+  }
+  .offerte-box.with-outer-accept{border-radius:10px 10px 0 0;border-bottom:none;margin-bottom:0;}
+  .offerte-box iframe{display:block;width:100%;border:none;min-height:400px;}
+  .accept-card{
+    background:#fff;color:#161005;border:1px solid #e2ded4;border-top:none;
+    border-radius:0 0 10px 10px;padding:26px 28px 30px;margin:-1px 0 20px;
+  }
+  .accept-card.done{border-color:rgba(120,180,140,0.5);}
+  /* Bij printen/opslaan als PDF hoort alleen de "normale" offerte zelf in
+     beeld te komen, geen interactief akkoord-blok — die hoort niet thuis op
+     een bewaard PDF-exemplaar. */
+  @media print{.accept-card{display:none !important;}}
+  .accept-card h2{font-family:'Fraunces',serif;font-weight:600;font-size:18px;margin:0 0 14px;color:#161005;}
+  .check-row{display:flex;align-items:flex-start;gap:10px;margin-bottom:18px;font-size:13.5px;color:#5a5548;}
+  .check-row input{margin-top:3px;flex:none;width:16px;height:16px;}
+  .check-row a{color:var(--gold);font-weight:600;}
+  .accept-btn{
+    background:var(--gold);color:#161005;border:none;padding:13px 22px;border-radius:10px;
+    font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;width:100%;
+    transition:background .2s ease;
+  }
+  .accept-btn:hover:not(:disabled){background:var(--gold-bright);}
+  .accept-btn:disabled{opacity:0.6;cursor:default;}
+  .error-msg{font-size:13px;color:#c0503a;margin-top:12px;display:none;}
+  .error-msg.visible{display:block;}
+  .success-msg{text-align:center;padding:10px 0;}
+  .success-msg .icon{font-size:36px;margin-bottom:10px;color:#4a9c6d;}
+  .success-msg h2{font-family:'Fraunces',serif;font-weight:600;font-size:19px;margin:0 0 8px;color:#161005;}
+  .success-msg p{color:#6b6659;font-size:13.5px;margin:0;}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div id="content"><div class="state">Bezig met laden&hellip;</div></div>
+</div>
+
+<script>
+  function esc(s) {
+    var d = document.createElement('div');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+  }
+
+  function getToken() {
+    var params = new URLSearchParams(window.location.search);
+    return params.get('token') || '';
+  }
+
+  var token = getToken();
+  var content = document.getElementById('content');
+
+  if (!token) {
+    content.innerHTML = '<div class="state">Geen offerte gevonden. Controleer of u de volledige link uit de e-mail heeft geopend.</div>';
+  } else {
+    fetch('/api/offerte-publiek?token=' + encodeURIComponent(token), { cache: 'no-store' })
+      .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+      .then(function (result) {
+        if (!result.ok) {
+          content.innerHTML = '<div class="state">Deze offerte kon niet worden gevonden. Neem contact met ons op als u denkt dat dit niet klopt.</div>';
+          return;
+        }
+        renderOfferte(result.data);
+      })
+      .catch(function () {
+        content.innerHTML = '<div class="state">Er ging iets mis bij het laden van uw offerte. Probeer de pagina te vernieuwen.</div>';
+      });
+  }
+
+  // CSS voor het akkoord-blok zoals ingesloten in de offerte-HTML zelf,
+  // direct onder de prijs. Gebruikt de CSS-variabelen (--accent, --ink, enz.)
+  // die het RJ Bouwgroep-offertesjabloon zelf al definieert, met een
+  // fallback-kleur voor het geval die ontbreken.
+  var EMBEDDED_ACCEPT_CARD_CSS = (
+    '.accept-card{margin:22px 0;border-radius:16px;border:1px solid var(--line,#e6e8ee);' +
+    'background:var(--soft,#f6f7f9);padding:22px 24px 26px;font-family:Arial,Helvetica,sans-serif;box-sizing:border-box;}' +
+    '.accept-card h2{font-size:16px;font-weight:800;margin:0 0 12px;color:var(--ink,#172033);}' +
+    '.accept-card .check-row{display:flex;align-items:flex-start;gap:10px;margin:0 0 16px;font-size:13.5px;line-height:1.5;color:var(--muted,#5e6877);}' +
+    '.accept-card .check-row input{margin-top:3px;flex:none;width:16px;height:16px;}' +
+    '.accept-card .check-row a{color:var(--accent,#c9a45c);font-weight:700;}' +
+    '.accept-card .accept-btn{background:var(--accent,#c9a45c);color:#161005;border:none;padding:13px 22px;border-radius:999px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;width:100%;}' +
+    '.accept-card .accept-btn:disabled{opacity:.55;cursor:not-allowed;}' +
+    '.accept-card .error-msg{font-size:13px;color:#9a3412;margin-top:10px;display:none;}' +
+    '.accept-card .error-msg.visible{display:block;}' +
+    '.accept-card.done{background:#f2faf5;border-color:rgba(74,156,109,.35);}' +
+    '@media print{.accept-card{display:none !important;}}' +
+    '.accept-card .success-msg{text-align:center;padding:4px 0;}' +
+    '.accept-card .success-msg .icon{font-size:30px;margin-bottom:8px;color:#3f8f5f;}' +
+    '.accept-card .success-msg h2{margin:0 0 6px;}' +
+    '.accept-card .success-msg p{color:var(--muted,#5e6877);font-size:13.5px;margin:0;}'
+  );
+
+  function buildAcceptCardMarkup(data) {
+    if (data.status === 'Akkoord') {
+      return (
+        '<div class="accept-card done" id="acceptCard">' +
+          '<div class="success-msg">' +
+            '<div class="icon">&#10003;</div>' +
+            '<h2>U heeft al akkoord gegeven</h2>' +
+            '<p>' + (data.geaccepteerdOp ? 'Op ' + esc(new Date(data.geaccepteerdOp).toLocaleString('nl-NL')) + '. ' : '') + 'Wij hebben dit in goede orde ontvangen en nemen contact met u op.</p>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+    return (
+      '<div class="accept-card" id="acceptCard">' +
+        '<h2>Akkoord geven op deze offerte</h2>' +
+        '<label class="check-row">' +
+          '<input type="checkbox" id="akkoordCheck">' +
+          '<span>Ik ga akkoord met bovenstaande offerte en met de <a href="/algemene-voorwaarden.html" target="_blank" rel="noopener">algemene voorwaarden</a> van RJ Bouwgroep.</span>' +
+        '</label>' +
+        '<button type="button" class="accept-btn" id="acceptBtn" disabled>Akkoord bevestigen</button>' +
+        '<p class="error-msg" id="acceptError">Er ging iets mis. Probeer het opnieuw.</p>' +
+      '</div>'
+    );
+  }
+
+  function wireAcceptCard(doc, onAfterSuccess) {
+    var checkbox = doc.getElementById('akkoordCheck');
+    var btn = doc.getElementById('acceptBtn');
+    if (!checkbox || !btn) return;
+
+    checkbox.addEventListener('change', function () { btn.disabled = !checkbox.checked; });
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      btn.textContent = 'Bezig…';
+      var errorEl = doc.getElementById('acceptError');
+      errorEl.classList.remove('visible');
+
+      fetch('/api/offerte-akkoord', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: token, akkoordVoorwaarden: true })
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error('fout');
+          return res.json();
+        })
+        .then(function () {
+          doc.getElementById('acceptCard').outerHTML = (
+            '<div class="accept-card done" id="acceptCard"><div class="success-msg">' +
+              '<div class="icon">&#10003;</div>' +
+              '<h2>Bedankt voor uw akkoord!</h2>' +
+              '<p>Wij hebben een bevestiging naar uw e-mailadres gestuurd en nemen zo spoedig mogelijk contact met u op.</p>' +
+            '</div></div>'
+          );
+          if (onAfterSuccess) onAfterSuccess();
+        })
+        .catch(function () {
+          errorEl.classList.add('visible');
+          btn.disabled = false;
+          btn.textContent = 'Akkoord bevestigen';
+        });
+    });
+  }
+
+  // Fallback voor offerte-HTML zonder ".price-box" (bv. een ouder sjabloon):
+  // het akkoord-blok dan als apart, direct aansluitend blok onder de offerte
+  // tonen, zoals voorheen.
+  function renderOuterAcceptCard(data) {
+    var box = document.querySelector('.offerte-box');
+    if (box) box.classList.add('with-outer-accept');
+    var wrapper = document.createElement('div');
+    wrapper.innerHTML = buildAcceptCardMarkup(data);
+    content.appendChild(wrapper.firstElementChild);
+    wireAcceptCard(document, null);
+  }
+
+  function renderOfferte(data) {
+    if (data.klantnaam) document.title = 'Offerte voor ' + data.klantnaam + ' | RJ Bouwgroep';
+
+    content.innerHTML = '<div class="offerte-box"><iframe id="offerteFrame"></iframe></div>';
+
+    var frame = document.getElementById('offerteFrame');
+    frame.srcdoc = data.offerteHtml || '<p style="font-family:sans-serif;padding:20px;">Geen offerte-inhoud beschikbaar.</p>';
+
+    function resizeFrame() {
+      try {
+        var h = frame.contentWindow.document.documentElement.scrollHeight;
+        frame.style.height = (h + 20) + 'px';
+      } catch (e) {}
+    }
+
+    frame.addEventListener('load', function () {
+      resizeFrame();
+      try {
+        // Een geopende sectie (bv. algemene voorwaarden) via de hash kan veel
+        // hoger zijn dan de offerte zelf; herbereken dan de framehoogte.
+        frame.contentWindow.addEventListener('hashchange', resizeFrame);
+      } catch (e) {}
+      try {
+        // Links in de ingesloten offerte die naar een andere pagina gaan (bv.
+        // "ga naar website") openden binnen dit kleine iframe of als verwarrend
+        // los tabblad-in-tabblad; die laten we altijd de echte pagina navigeren.
+        var links = frame.contentWindow.document.querySelectorAll('a[href]');
+        for (var i = 0; i < links.length; i++) {
+          var href = links[i].getAttribute('href') || '';
+          if (!href || href.indexOf('javascript:') === 0) continue;
+
+          if (href.charAt(0) === '#') {
+            // Anker-links (bv. "algemene voorwaarden", "opslaan als pdf") zijn
+            // bedoeld om binnen de offerte zelf een sectie te tonen (via
+            // CSS :target). Een iframe met srcdoc lost een kaal "#anker" href
+            // echter op tegen de URL van DEZE offertepagina i.p.v. tegen zijn
+            // eigen inhoud, waardoor de klik de offerte in het kadertje
+            // opnieuw laadt in plaats van de sectie te tonen. Zet de hash
+            // daarom rechtstreeks op het iframe-document zelf.
+            (function (a, targetHash) {
+              a.addEventListener('click', function (e) {
+                e.preventDefault();
+                frame.contentWindow.location.hash = targetHash;
+              });
+            })(links[i], href);
+            continue;
+          }
+
+          links[i].removeAttribute('target');
+          links[i].setAttribute('target', '_top');
+        }
+      } catch (e) {}
+
+      // Akkoord-sectie het liefst rechtstreeks in de offerte-HTML zelf,
+      // direct onder de prijs, zodat het als natuurlijk onderdeel van de
+      // offerte oogt i.p.v. als los blokje eronder.
+      try {
+        var frameDoc = frame.contentWindow.document;
+        var priceBox = frameDoc.querySelector('.price-box');
+        if (priceBox && priceBox.parentNode) {
+          var styleTag = frameDoc.createElement('style');
+          styleTag.textContent = EMBEDDED_ACCEPT_CARD_CSS;
+          frameDoc.head.appendChild(styleTag);
+
+          var wrapper = frameDoc.createElement('div');
+          wrapper.innerHTML = buildAcceptCardMarkup(data);
+          var acceptEl = wrapper.firstElementChild;
+          priceBox.parentNode.insertBefore(acceptEl, priceBox.nextSibling);
+
+          resizeFrame();
+          wireAcceptCard(frameDoc, resizeFrame);
+          return;
+        }
+      } catch (e) {}
+
+      renderOuterAcceptCard(data);
+    });
+  }
+</script>
+
+</body>
+</html>

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" href="assets/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="assets/favicon-16x16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Uw factuur | RJ Bouwgroep</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500,600&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0f0d; --bg-alt:#141a17; --card:#161c19; --card-border:#262e29;
+    --gold:#c9a45c; --gold-bright:#e0bd77; --text:#f3efe7; --muted:#9ba39d;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;background:var(--bg);color:var(--text);font-family:'Work Sans',sans-serif;line-height:1.6;
+    padding:12px 12px 60px;
+  }
+  .wrap{max-width:900px;margin:0 auto;}
+  .state{text-align:center;color:var(--muted);padding:80px 20px;font-size:14px;}
+  .factuur-box{
+    background:#fff;color:#111;border-radius:10px;padding:0;margin-bottom:20px;overflow:hidden;
+    border:1px solid #e2ded4;
+  }
+  .factuur-box.with-outer-pay{border-radius:10px 10px 0 0;border-bottom:none;margin-bottom:0;}
+  .factuur-box iframe{display:block;width:100%;border:none;min-height:400px;}
+  .pay-card{
+    background:#fff;color:#161005;border:1px solid #e2ded4;border-top:none;
+    border-radius:0 0 10px 10px;padding:26px 28px 30px;margin:-1px 0 20px;
+  }
+  .pay-card.done{border-color:rgba(120,180,140,0.5);}
+  /* Bij printen/opslaan als PDF hoort alleen de "normale" factuur zelf in
+     beeld te komen, geen interactieve betaalknop — die hoort niet thuis op
+     een bewaard PDF-exemplaar. */
+  @media print{.pay-card{display:none !important;}}
+  .pay-card h2{font-family:'Fraunces',serif;font-weight:600;font-size:18px;margin:0 0 14px;color:#161005;}
+  .pay-note{font-size:13.5px;color:#5a5548;margin:0 0 18px;}
+  .pay-btn{
+    background:var(--gold);color:#161005;border:none;padding:13px 22px;border-radius:10px;
+    font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;width:100%;
+    transition:background .2s ease;
+  }
+  .pay-btn:hover:not(:disabled){background:var(--gold-bright);}
+  .pay-btn:disabled{opacity:0.6;cursor:default;}
+  .error-msg{font-size:13px;color:#c0503a;margin-top:12px;display:none;}
+  .error-msg.visible{display:block;}
+  .success-msg{text-align:center;padding:10px 0;}
+  .success-msg .icon{font-size:36px;margin-bottom:10px;color:#4a9c6d;}
+  .success-msg h2{font-family:'Fraunces',serif;font-weight:600;font-size:19px;margin:0 0 8px;color:#161005;}
+  .success-msg p{color:#6b6659;font-size:13.5px;margin:0;}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div id="content"><div class="state">Bezig met laden&hellip;</div></div>
+</div>
+
+<script>
+  function esc(s) {
+    var d = document.createElement('div');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+  }
+
+  function getToken() {
+    var params = new URLSearchParams(window.location.search);
+    return params.get('token') || '';
+  }
+
+  function formatEuroNl(n) {
+    return Number(n || 0).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  var token = getToken();
+  var content = document.getElementById('content');
+
+  if (!token) {
+    content.innerHTML = '<div class="state">Geen factuur gevonden. Controleer of u de volledige link uit de e-mail heeft geopend.</div>';
+  } else {
+    laadFactuur();
+  }
+
+  function laadFactuur() {
+    fetch('/api/factuur-publiek?token=' + encodeURIComponent(token))
+      .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+      .then(function (result) {
+        if (!result.ok) {
+          content.innerHTML = '<div class="state">Deze factuur kon niet worden gevonden. Neem contact met ons op als u denkt dat dit niet klopt.</div>';
+          return;
+        }
+        renderFactuur(result.data);
+      })
+      .catch(function () {
+        content.innerHTML = '<div class="state">Er ging iets mis bij het laden van uw factuur. Probeer de pagina te vernieuwen.</div>';
+      });
+  }
+
+  var EMBEDDED_PAY_CARD_CSS = (
+    '.pay-card{margin:22px 0;border-radius:16px;border:1px solid var(--line,#e6e8ee);' +
+    'background:var(--soft,#f6f7f9);padding:22px 24px 26px;font-family:Arial,Helvetica,sans-serif;box-sizing:border-box;}' +
+    '.pay-card h2{font-size:16px;font-weight:800;margin:0 0 10px;color:var(--ink,#172033);}' +
+    '.pay-card .pay-note{font-size:13.5px;line-height:1.5;color:var(--muted,#5e6877);margin:0 0 16px;}' +
+    '.pay-card .pay-btn{background:var(--accent,#c9a45c);color:#161005;border:none;padding:13px 22px;border-radius:999px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;width:100%;}' +
+    '.pay-card .pay-btn:disabled{opacity:.55;cursor:not-allowed;}' +
+    '.pay-card .error-msg{font-size:13px;color:#9a3412;margin-top:10px;display:none;}' +
+    '.pay-card .error-msg.visible{display:block;}' +
+    '.pay-card.done{background:#f2faf5;border-color:rgba(74,156,109,.35);}' +
+    '@media print{.pay-card{display:none !important;}}' +
+    '.pay-card .success-msg{text-align:center;padding:4px 0;}' +
+    '.pay-card .success-msg .icon{font-size:30px;margin-bottom:8px;color:#3f8f5f;}' +
+    '.pay-card .success-msg h2{margin:0 0 6px;}' +
+    '.pay-card .success-msg p{color:var(--muted,#5e6877);font-size:13.5px;margin:0;}'
+  );
+
+  function buildPayCardMarkup(data) {
+    if (data.isCreditfactuur) {
+      return (
+        '<div class="pay-card" id="payCard">' +
+          '<h2>Creditfactuur</h2>' +
+          '<p class="pay-note">Dit is een creditfactuur. Hiervoor hoeft u niets te betalen — het bedrag wordt verrekend of anders met u afgestemd.</p>' +
+        '</div>'
+      );
+    }
+    if (data.status === 'Betaald') {
+      return (
+        '<div class="pay-card done" id="payCard">' +
+          '<div class="success-msg">' +
+            '<div class="icon">&#10003;</div>' +
+            '<h2>Deze factuur is betaald</h2>' +
+            '<p>' + (data.betaaldOp ? 'Op ' + esc(new Date(data.betaaldOp).toLocaleString('nl-NL')) + '. ' : '') + 'Bedankt voor uw betaling.</p>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+    if (!data.mollieGeconfigureerd) {
+      // Voor Rola Timmerwerken (geen Mollie-koppeling) geen apart "online
+      // betalen nog niet beschikbaar"-kopje — de betaalgegevens staan al
+      // gewoon in de factuur zelf, dus dat is overbodige extra tekst. Dit
+      // geldt uitdrukkelijk alleen voor Rola; bij JL Allround (wél een
+      // Mollie-koppeling, maar bv. tijdelijk niet geconfigureerd) blijft de
+      // melding gewoon staan.
+      if (data.factuurpartij === 'rola') return '';
+      return (
+        '<div class="pay-card" id="payCard">' +
+          '<h2>Betaalgegevens</h2>' +
+          '<p class="pay-note">Online betalen is voor deze factuur nog niet beschikbaar. Maak het bedrag over via de betaalgegevens onderaan de factuur hierboven.</p>' +
+        '</div>'
+      );
+    }
+    return (
+      '<div class="pay-card" id="payCard">' +
+        '<h2>Betaal deze factuur</h2>' +
+        '<p class="pay-note">Betaal het volledige factuurbedrag direct en veilig online via iDEAL.</p>' +
+        '<button type="button" class="pay-btn" id="payBtn">Betaal nu&nbsp;&mdash;&nbsp;&euro; ' + esc(formatEuroNl(data.bedragIncl)) + '</button>' +
+        '<p class="error-msg" id="payError">Er ging iets mis. Probeer het opnieuw.</p>' +
+      '</div>'
+    );
+  }
+
+  function wirePayCard(doc) {
+    var btn = doc.getElementById('payBtn');
+    if (!btn) return;
+
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      btn.textContent = 'Bezig…';
+      var errorEl = doc.getElementById('payError');
+      errorEl.classList.remove('visible');
+
+      fetch('/api/factuur-publiek', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: token })
+      })
+        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+        .then(function (result) {
+          if (!result.ok || !result.data.checkoutUrl) {
+            throw new Error((result.data && (result.data.detail || result.data.error)) || 'fout');
+          }
+          window.top.location.href = result.data.checkoutUrl;
+        })
+        .catch(function (err) {
+          errorEl.textContent = err.message && err.message !== 'fout' ? err.message : 'Betalen starten mislukt. Probeer het opnieuw.';
+          errorEl.classList.add('visible');
+          btn.disabled = false;
+          btn.textContent = 'Opnieuw proberen';
+        });
+    });
+  }
+
+  // Fallback voor factuur-HTML zonder ".price-box": de betaalkaart dan als
+  // apart, direct aansluitend blok onder de factuur tonen.
+  function renderOuterPayCard(data) {
+    var wrapper = document.createElement('div');
+    wrapper.innerHTML = buildPayCardMarkup(data);
+    if (!wrapper.firstElementChild) return;
+    var box = document.querySelector('.factuur-box');
+    if (box) box.classList.add('with-outer-pay');
+    content.appendChild(wrapper.firstElementChild);
+    wirePayCard(document);
+  }
+
+  function renderFactuur(data) {
+    if (data.klantnaam) document.title = 'Factuur voor ' + data.klantnaam + ' | RJ Bouwgroep';
+
+    content.innerHTML = '<div class="factuur-box"><iframe id="factuurFrame"></iframe></div>';
+
+    var frame = document.getElementById('factuurFrame');
+    frame.srcdoc = data.factuurHtml || '<p style="font-family:sans-serif;padding:20px;">Geen factuur-inhoud beschikbaar.</p>';
+
+    function resizeFrame() {
+      try {
+        var h = frame.contentWindow.document.documentElement.scrollHeight;
+        frame.style.height = (h + 20) + 'px';
+      } catch (e) {}
+    }
+
+    frame.addEventListener('load', function () {
+      resizeFrame();
+      try {
+        var links = frame.contentWindow.document.querySelectorAll('a[href]');
+        for (var i = 0; i < links.length; i++) {
+          var href = links[i].getAttribute('href') || '';
+          if (!href || href.indexOf('javascript:') === 0 || href.charAt(0) === '#') continue;
+          links[i].removeAttribute('target');
+          links[i].setAttribute('target', '_top');
+        }
+      } catch (e) {}
+
+      // Betaalkaart het liefst rechtstreeks in de factuur-HTML zelf, direct
+      // onder de prijs, zodat het als natuurlijk onderdeel van de factuur
+      // oogt i.p.v. als los blokje eronder (zelfde patroon als offerte.html).
+      try {
+        var frameDoc = frame.contentWindow.document;
+        var priceBox = frameDoc.querySelector('.price-box');
+        if (priceBox && priceBox.parentNode) {
+          var styleTag = frameDoc.createElement('style');
+          styleTag.textContent = EMBEDDED_PAY_CARD_CSS;
+          frameDoc.head.appendChild(styleTag);
+
+          var wrapper = frameDoc.createElement('div');
+          wrapper.innerHTML = buildPayCardMarkup(data);
+          var payEl = wrapper.firstElementChild;
+          if (payEl) {
+            priceBox.parentNode.insertBefore(payEl, priceBox.nextSibling);
+            wirePayCard(frameDoc);
+          }
+
+          resizeFrame();
+          return;
+        }
+      } catch (e) {}
+
+      renderOuterPayCard(data);
+    });
+  }
+</script>
+
+</body>
+</html>

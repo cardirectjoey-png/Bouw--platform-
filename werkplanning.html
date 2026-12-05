@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" href="assets/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="assets/favicon-16x16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Planning | RJ Bouwgroep</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500,600&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0f0d; --bg-alt:#141a17; --card:#161c19; --card-border:#262e29;
+    --gold:#c9a45c; --gold-bright:#e0bd77; --text:#f3efe7; --muted:#9ba39d;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;background:var(--bg);color:var(--text);font-family:'Work Sans',sans-serif;line-height:1.6;
+    padding:12px 12px 60px;
+  }
+  .wrap{max-width:1000px;margin:0 auto;}
+  .state{text-align:center;color:var(--muted);padding:80px 20px;font-size:14px;}
+  h1{font-family:'Fraunces',serif;font-weight:600;font-size:19px;margin:0 0 4px;color:var(--text);}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 18px;}
+  .planning-box{background:#fff;color:#111;border-radius:10px;padding:18px;border:1px solid #e2ded4;}
+  /* Rooster als eigen, begrensd scrollvlak (net als bevroren rijen/kolommen
+     in Excel/Google Sheets) i.p.v. gewoon met de pagina mee te scrollen —
+     zelfde reden als in dashboard.html: alleen zo kan de kopregel/datum-
+     kolom hieronder blijven "plakken" terwijl je binnen het rooster
+     scrolt. Zie bouwWerkplanningHtml() in werkplanning-xlsx.js voor de
+     klassen die deze CSS gebruikt. */
+  .wp-tabel-wrap{overflow:auto;max-height:65vh;border:1px solid #e2ded4;border-radius:8px;}
+  /* table-layout:fixed + colgroup (i.p.v. automatische kolombreedte op basis
+     van de inhoud): nodig zodat de weekrij hieronder een eigen, SMALLE
+     kolom-1-cel kan krijgen die niet breder wordt dan de datumkolom — bij
+     automatische tabellayout zou de lange weektekst ("Week 41 — ...")
+     anders de hele eerste kolom (en dus de datumkolom ernaast) uitrekken. */
+  .wp-tabel{border-collapse:collapse;width:100%;font-size:12.5px;table-layout:fixed;}
+  .wp-tabel td{border:1px solid #e2ded4;white-space:nowrap;}
+  .wp-col-corner{width:140px;}
+  .wp-col-cel{width:140px;}
+  .wp-th{position:sticky;top:0;z-index:2;background:#fff;padding:7px 10px;text-align:left;font-size:12.5px;white-space:nowrap;}
+  /* .wp-tabel th.wp-corner (i.p.v. alleen .wp-corner) voor genoeg
+     specificiteit om de left/z-index van .wp-th hierboven te overschrijven —
+     anders wint die alsnog en verdwijnt de hoekcel bij horizontaal scrollen. */
+  .wp-tabel th.wp-corner{left:0;z-index:3;font-size:12px;color:#8a8577;}
+  .wp-dag-label{position:sticky;left:0;z-index:1;background:#fff;padding:5px 8px;font-size:12px;color:#6b6659;}
+  .wp-week-rij td{background:#f3f1ea;color:#8a6d3b;font-weight:600;font-size:12px;padding:6px 10px;}
+  /* Weeklabel in zijn EIGEN (smalle) cel i.p.v. in één colspan-cel over de
+     hele rij — zie dashboard.html (.planning-week-label) voor waarom:
+     position:sticky op een cel die al precies zo breed is als de hele rij
+     heeft geen "schuifruimte" om in te plakken. De rest van de rij is een
+     losse, niet-sticky colspan-cel met dezelfde achtergrond, zodat de balk
+     optisch nog steeds doorloopt. */
+  .wp-tabel td.wp-week-label{position:sticky;left:0;z-index:1;}
+  .wp-cel{height:26px;}
+  @media (max-width:520px){
+    .planning-box{padding:12px;}
+    .wp-cel{height:34px;}
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div id="content"><div class="state">Bezig met laden&hellip;</div></div>
+</div>
+
+<script>
+  function esc(s) {
+    var d = document.createElement('div');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+  }
+
+  function getToken() {
+    var params = new URLSearchParams(window.location.search);
+    return params.get('token') || '';
+  }
+
+  function fmtDatum(d) {
+    if (!d) return '';
+    var dt = new Date(String(d).slice(0, 10) + 'T00:00:00');
+    if (isNaN(dt.getTime())) return String(d);
+    return dt.toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+
+  function render(data) {
+    if (data.klantnaam) document.title = 'Planning voor ' + data.klantnaam + ' | RJ Bouwgroep';
+    var titel = data.isHoofd ? 'Planning' : (data.naam || 'Detailplanning');
+    var subdelen = [data.offerteNummer, data.klantnaam].filter(Boolean);
+    if (data.beginDatum) subdelen.push(fmtDatum(data.beginDatum) + ' t/m ' + fmtDatum(data.eindDatum));
+    content.innerHTML =
+      '<h1>' + esc(titel) + '</h1>' +
+      '<p class="sub">' + esc(subdelen.join(' · ')) + '</p>' +
+      '<div class="planning-box">' + (data.planningHtml || '<p>Geen planning beschikbaar.</p>') + '</div>';
+  }
+
+  var token = getToken();
+  var content = document.getElementById('content');
+
+  if (!token) {
+    content.innerHTML = '<div class="state">Geen planning gevonden. Controleer of u de volledige link heeft geopend.</div>';
+  } else {
+    fetch('/api/offerte-publiek?planningToken=' + encodeURIComponent(token), { cache: 'no-store' })
+      .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+      .then(function (result) {
+        if (!result.ok) {
+          content.innerHTML = '<div class="state">Deze planning kon niet worden gevonden. Neem contact met ons op als u denkt dat dit niet klopt.</div>';
+          return;
+        }
+        render(result.data);
+      })
+      .catch(function () {
+        content.innerHTML = '<div class="state">Er ging iets mis bij het laden van de planning. Probeer de pagina te vernieuwen.</div>';
+      });
+  }
+</script>
+
+</body>
+</html>

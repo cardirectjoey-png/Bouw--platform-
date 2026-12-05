@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" href="assets/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="assets/favicon-16x16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Meer-/minderwerk — RJ Bouwgroep</title>
+<style>
+  :root{
+    --bg:#0b0f0d; --card:#161c19; --card-border:#262e29; --gold:#c9a45c; --gold-bright:#e0bd77;
+    --text:#f3efe7; --muted:#9ba39d; --positive:#6fcf97; --warn:#e2765f;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;background:var(--bg);color:var(--text);font-family:'Work Sans',Arial,sans-serif;line-height:1.6;
+    padding:12px 12px 60px;
+  }
+  .wrap{max-width:640px;margin:0 auto;}
+  .state{text-align:center;color:var(--muted);padding:80px 20px;font-size:14px;}
+  .logo{display:block;margin:20px auto 24px;max-width:200px;height:auto;}
+  h1{font-size:19px;margin:0 0 4px;text-align:center;}
+  .subtitel{color:var(--muted);font-size:13.5px;text-align:center;margin:0 0 24px;}
+  .lijst-box{background:var(--card);border:1px solid var(--card-border);border-radius:12px;padding:6px 20px;}
+  .post{
+    display:flex;justify-content:space-between;gap:14px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--card-border);font-size:14.5px;
+  }
+  .post:last-child{border-bottom:none;}
+  .post-omschrijving{flex:1;white-space:pre-wrap;}
+  .post-datum{display:block;color:var(--muted);font-size:12px;margin-top:2px;}
+  .post-bedrag-wrap{flex-shrink:0;text-align:right;}
+  .post-bedrag{font-weight:700;white-space:nowrap;}
+  /* Vanuit het oogpunt van de klant, niet van RJ Bouwgroep: meerwerk kost de
+     klant extra (goud/neutraal, geen alarmerend rood — het is geen fout,
+     gewoon afgesproken extra werk), minderwerk scheelt de klant juist geld
+     (groen) — dus NIET hetzelfde rood/groen-schema als in het interne
+     dashboard, waar rood/groen vanuit de omzet van RJ Bouwgroep geredeneerd
+     is (zie klantDetailHtml in dashboard.html, bewust andersom). */
+  .post-bedrag.meer{color:var(--gold-bright);}
+  .post-bedrag.minder{color:var(--positive);}
+  .post-bedrag.nog-te-bepalen{color:var(--muted);font-weight:400;font-style:italic;}
+  .post-label{display:block;font-size:11.5px;font-weight:400;color:var(--muted);margin-top:1px;}
+  .totaal-rij{
+    display:flex;justify-content:space-between;align-items:baseline;padding:16px 20px;margin-top:16px;
+    background:var(--card);border:1px solid var(--card-border);border-radius:12px;font-size:16px;font-weight:700;
+  }
+  .totaal-rij .post-bedrag{font-size:18px;}
+  .totaal-rij .post-label{font-size:12px;}
+  .empty-mini{color:var(--muted);font-size:13.5px;padding:18px 20px;}
+  .formulier-kop{
+    padding:14px 0 4px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--gold-bright);
+  }
+  .formulier-kop:first-child{padding-top:6px;}
+  .vraag-sectie{margin-top:32px;}
+  .vraag-sectie h2{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 10px;}
+  textarea{
+    width:100%;min-height:90px;border-radius:10px;border:1px solid var(--card-border);background:var(--card);
+    color:var(--text);font-family:inherit;font-size:14.5px;padding:12px;resize:vertical;
+  }
+  textarea:focus{outline:none;border-color:var(--gold);}
+  .verstuur-knop{
+    display:block;margin:12px 0 0 auto;background:var(--gold);color:#161005;border:none;border-radius:999px;
+    padding:12px 28px;font-size:14.5px;font-weight:700;font-family:inherit;cursor:pointer;
+  }
+  .verstuur-knop:hover{background:var(--gold-bright);}
+  .verstuur-knop:disabled{opacity:.6;cursor:default;}
+  .melding{font-size:13.5px;margin-top:10px;text-align:right;}
+  .melding.ok{color:var(--positive);}
+  .melding.error{color:var(--warn);}
+  @media (max-width:480px){
+    .lijst-box{padding:6px 14px;}
+    .post{flex-direction:column;gap:2px;}
+    .post-bedrag-wrap{align-self:flex-end;}
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div id="content"><div class="state">Bezig met laden&hellip;</div></div>
+</div>
+
+<script>
+  function esc(s) {
+    var d = document.createElement('div');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+  }
+
+  function formatEuro(n) {
+    var bedrag = Number(n) || 0;
+    return (bedrag < 0 ? '-' : '') + '€ ' + Math.abs(bedrag).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  // Zelfde afleiding als meerwerkFormulierCode in api/facturen.js/klanten.js
+  // (geen losse kolom, dus overal hetzelfde kleine stukje logica herhaald) —
+  // zo kan de klant de referentie ("Meerwerk volgens meerwerkformulier
+  // MW-0007") die straks op de factuur komt te staan, hier al herkennen.
+  function meerwerkFormulierCode(id) {
+    return 'MW-' + String(id).padStart(4, '0');
+  }
+
+  function getToken() {
+    var params = new URLSearchParams(window.location.search);
+    return params.get('token') || '';
+  }
+
+  var token = getToken();
+  var content = document.getElementById('content');
+
+  function postRijHtml(p) {
+    var heeftBedrag = p.bedrag !== null && p.bedrag !== undefined;
+    var bedrag = heeftBedrag ? Number(p.bedrag) : 0;
+    var isMinder = heeftBedrag && bedrag < 0;
+    var isNul = heeftBedrag && bedrag === 0;
+    var bedragBlok = heeftBedrag
+      ? (
+          '<span class="post-bedrag ' + (isMinder ? 'minder' : (isNul ? '' : 'meer')) + '">' + formatEuro(bedrag) + '</span>' +
+          (isNul ? '' : '<span class="post-label">' + (isMinder ? 'u ontvangt dit terug' : 'extra werk') + '</span>')
+        )
+      : (
+          '<span class="post-bedrag nog-te-bepalen">bedrag volgt nog</span>'
+        );
+    return (
+      '<div class="post">' +
+        '<span class="post-omschrijving">' + esc(p.omschrijving) + '<span class="post-datum">' + esc(fmtDate(p.aangemaaktOp)) + '</span></span>' +
+        '<span class="post-bedrag-wrap">' + bedragBlok + '</span>' +
+      '</div>'
+    );
+  }
+
+  // Een meerwerkformulier is niet één losse indiening maar de optelling van
+  // al het meerwerk tot het wordt afgesloten/gefactureerd (zie
+  // zorgVoorOpenMeerwerkFormulier in api/klanten.js) — daarom één
+  // formuliernummer bovenaan de groep, niet herhaald per regel.
+  function groepeerPerFormulier(posten) {
+    var groepen = [];
+    var perSleutel = {};
+    posten.forEach(function (p) {
+      var sleutel = p.formulierId || '__geen__';
+      if (!perSleutel[sleutel]) {
+        var groep = { formulierId: p.formulierId || null, posten: [] };
+        perSleutel[sleutel] = groep;
+        groepen.push(groep);
+      }
+      perSleutel[sleutel].posten.push(p);
+    });
+    return groepen;
+  }
+
+  function render(data) {
+    var posten = data.posten || [];
+    var groepen = groepeerPerFormulier(posten);
+    var postenHtml = posten.length
+      ? groepen.map(function (groep) {
+          var headerHtml = groep.formulierId
+            ? '<div class="formulier-kop">Meerwerkformulier ' + esc(meerwerkFormulierCode(groep.formulierId)) + '</div>'
+            : (groepen.length > 1 ? '<div class="formulier-kop">Overig</div>' : '');
+          return headerHtml + groep.posten.map(postRijHtml).join('');
+        }).join('')
+      : '<div class="empty-mini">Nog geen meer-/minderwerk toegevoegd.</div>';
+
+    var totaal = Number(data.totaal) || 0;
+    var totaalIsMinder = totaal < 0;
+    var totaalHtml = posten.length
+      ? '<div class="totaal-rij">' +
+          '<span>' + (totaalIsMinder ? 'Totaal &mdash; u ontvangt terug' : 'Totaal') + ' (excl. btw)</span>' +
+          '<span class="post-bedrag-wrap">' +
+            '<span class="post-bedrag ' + (totaalIsMinder ? 'minder' : (totaal > 0 ? 'meer' : '')) + '">' + formatEuro(totaal) + '</span>' +
+            (totaalIsMinder ? '<span class="post-label">dit wordt verrekend in uw voordeel</span>' : (totaal > 0 ? '<span class="post-label">komt boven op de afgesproken prijs</span>' : '')) +
+          '</span>' +
+        '</div>'
+      : '';
+
+    content.innerHTML =
+      '<img class="logo" src="/assets/logo-web.png" alt="RJ Bouwgroep">' +
+      '<h1>Meer-/minderwerk' + (data.klantnaam ? ' &mdash; ' + esc(data.klantnaam) : '') + '</h1>' +
+      '<p class="subtitel">Een bedrag bij "extra werk" komt boven op de afgesproken prijs; een bedrag bij "u ontvangt dit terug" trekken we er juist vanaf. Dit overzicht wordt steeds bijgewerkt — kom gerust later nog eens terug via deze link.</p>' +
+      '<div class="lijst-box">' + postenHtml + '</div>' +
+      totaalHtml +
+      '<div class="vraag-sectie">' +
+        '<h2>Vraag of suggestie?</h2>' +
+        '<textarea id="vraagTekst" placeholder="Laat hier gerust een vraag of suggestie achter — we krijgen daarvan automatisch een melding."></textarea>' +
+        '<div id="vraagMelding" class="melding"></div>' +
+        '<button type="button" class="verstuur-knop" id="vraagVerstuurBtn">Versturen</button>' +
+      '</div>';
+
+    document.getElementById('vraagVerstuurBtn').addEventListener('click', function () {
+      var btn = this;
+      var textarea = document.getElementById('vraagTekst');
+      var meldingEl = document.getElementById('vraagMelding');
+      var tekst = textarea.value.trim();
+      meldingEl.textContent = '';
+      meldingEl.className = 'melding';
+      if (!tekst) {
+        meldingEl.textContent = 'Vul eerst een vraag of suggestie in.';
+        meldingEl.className = 'melding error';
+        return;
+      }
+      btn.disabled = true;
+      fetch('/api/offerte-publiek?meerwerkToken=' + encodeURIComponent(token), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tekst: tekst })
+      })
+        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+        .then(function (result) {
+          btn.disabled = false;
+          if (!result.ok) {
+            meldingEl.textContent = (result.data && result.data.error) || 'Versturen mislukt. Probeer het opnieuw.';
+            meldingEl.className = 'melding error';
+            return;
+          }
+          textarea.value = '';
+          meldingEl.textContent = 'Verstuurd, bedankt!';
+          meldingEl.className = 'melding ok';
+        })
+        .catch(function () {
+          btn.disabled = false;
+          meldingEl.textContent = 'Versturen mislukt. Probeer het opnieuw.';
+          meldingEl.className = 'melding error';
+        });
+    });
+  }
+
+  if (!token) {
+    content.innerHTML = '<div class="state">Geen overzicht gevonden. Controleer of u de volledige link heeft geopend.</div>';
+  } else {
+    fetch('/api/offerte-publiek?meerwerkToken=' + encodeURIComponent(token), { cache: 'no-store' })
+      .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+      .then(function (result) {
+        if (!result.ok) {
+          content.innerHTML = '<div class="state">Dit overzicht kon niet worden gevonden. Neem contact met ons op als u denkt dat dit niet klopt.</div>';
+          return;
+        }
+        render(result.data);
+      })
+      .catch(function () {
+        content.innerHTML = '<div class="state">Er ging iets mis bij het laden. Probeer de pagina te vernieuwen.</div>';
+      });
+  }
+</script>
+
+</body>
+</html>

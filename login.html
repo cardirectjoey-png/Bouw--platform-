@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" href="assets/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="assets/favicon-16x16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Inloggen | RJ Bouwgroep</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500,600&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0f0d; --card:#161c19; --card-border:#262e29;
+    --gold:#c9a45c; --gold-bright:#e0bd77; --text:#f3efe7; --muted:#9ba39d;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+    background:var(--bg);color:var(--text);font-family:'Work Sans',sans-serif;padding:24px;
+  }
+  .login-card{
+    width:100%;max-width:380px;background:var(--card);border:1px solid var(--card-border);
+    border-radius:16px;padding:40px 32px;box-shadow:0 30px 60px -24px rgba(0,0,0,0.7);
+  }
+  .login-card h1{
+    font-family:'Fraunces',serif;font-weight:600;font-size:22px;margin:0 0 8px;color:var(--text);
+  }
+  .login-card p{font-size:13.5px;color:var(--muted);margin:0 0 28px;}
+  label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:8px;letter-spacing:0.02em;}
+  input[type="password"],input[type="text"]{
+    width:100%;padding:13px 14px;border-radius:10px;border:1px solid var(--card-border);
+    background:#0f1512;color:var(--text);font-size:16px;font-family:inherit;margin-bottom:18px;
+  }
+  input[type="password"]:focus,input[type="text"]:focus{outline:none;border-color:var(--gold);}
+  input#code{letter-spacing:6px;font-size:22px;text-align:center;}
+  .secondary-link{
+    display:block;text-align:center;margin-top:16px;font-size:12.5px;color:var(--muted);
+    background:none;border:none;cursor:pointer;font-family:inherit;text-decoration:underline;padding:4px;
+  }
+  .secondary-link:hover{color:var(--text);}
+  .hidden{display:none;}
+  button{
+    width:100%;padding:13px 14px;border-radius:10px;border:none;cursor:pointer;
+    background:var(--gold);color:#161005;font-weight:600;font-size:14px;letter-spacing:0.03em;
+    text-transform:uppercase;transition:background .2s ease;font-family:inherit;
+  }
+  button:hover{background:var(--gold-bright);}
+  button:disabled{opacity:0.6;cursor:default;}
+  .error{
+    margin-top:16px;font-size:13px;color:#e08a6b;display:none;
+  }
+  .error.visible{display:block;}
+</style>
+</head>
+<body>
+
+<form class="login-card" id="loginForm">
+  <h1>Inloggen</h1>
+  <p>Log in om binnengekomen aanvragen te bekijken.</p>
+  <label for="password">Wachtwoord</label>
+  <input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
+  <button type="submit" id="submitBtn">Inloggen</button>
+  <p class="error" id="loginError">Onjuist wachtwoord. Probeer het opnieuw.</p>
+</form>
+
+<form class="login-card hidden" id="codeForm">
+  <h1>Verificatiecode</h1>
+  <p>We hebben een 6-cijferige code gestuurd naar de beheer-inbox. Vul die hieronder in om in te loggen.</p>
+  <label for="code">Code</label>
+  <input type="text" id="code" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" required autofocus>
+  <button type="submit" id="codeSubmitBtn">Bevestigen</button>
+  <button type="button" class="secondary-link" id="opnieuwBtn">Ander wachtwoord proberen / code niet ontvangen</button>
+  <p class="error" id="codeError">Onjuiste code.</p>
+</form>
+
+<script>
+  var loginForm = document.getElementById('loginForm');
+  var codeForm = document.getElementById('codeForm');
+  var errorEl = document.getElementById('loginError');
+  var codeErrorEl = document.getElementById('codeError');
+  var submitBtn = document.getElementById('submitBtn');
+  var codeSubmitBtn = document.getElementById('codeSubmitBtn');
+
+  function toonCodeStap() {
+    loginForm.classList.add('hidden');
+    codeForm.classList.remove('hidden');
+    document.getElementById('code').focus();
+  }
+
+  document.getElementById('opnieuwBtn').addEventListener('click', function () {
+    window.location.reload();
+  });
+
+  loginForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    errorEl.classList.remove('visible');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Bezig...';
+
+    fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: document.getElementById('password').value })
+    })
+      .then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (data) {
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        if (result.ok) {
+          // Normaal vraagt stap 1 om een mail-code (stap: 'code'); staat
+          // DASHBOARD_SKIP_2FA aan, dan slaat de server die stap over en is
+          // de sessie al gezet — dan meteen door naar het dashboard.
+          if (result.data && result.data.stap === 'code') {
+            toonCodeStap();
+          } else {
+            window.location.href = 'dashboard.html';
+          }
+          return;
+        }
+        errorEl.textContent = (result.data && result.data.error) || 'Onjuist wachtwoord. Probeer het opnieuw.';
+        errorEl.classList.add('visible');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Inloggen';
+      })
+      .catch(function () {
+        errorEl.textContent = 'Er ging iets mis. Probeer het opnieuw.';
+        errorEl.classList.add('visible');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Inloggen';
+      });
+  });
+
+  codeForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    codeErrorEl.classList.remove('visible');
+    codeSubmitBtn.disabled = true;
+    codeSubmitBtn.textContent = 'Bezig...';
+
+    fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: document.getElementById('code').value })
+    })
+      .then(function (res) {
+        if (res.ok) {
+          window.location.href = 'dashboard.html';
+          return;
+        }
+        return res.json().catch(function () { return null; }).then(function (data) {
+          codeErrorEl.textContent = (data && data.error) || 'Onjuiste code.';
+          codeErrorEl.classList.add('visible');
+          codeSubmitBtn.disabled = false;
+          codeSubmitBtn.textContent = 'Bevestigen';
+        });
+      })
+      .catch(function () {
+        codeErrorEl.textContent = 'Er ging iets mis. Probeer het opnieuw.';
+        codeErrorEl.classList.add('visible');
+        codeSubmitBtn.disabled = false;
+        codeSubmitBtn.textContent = 'Bevestigen';
+      });
+  });
+</script>
+
+</body>
+</html>

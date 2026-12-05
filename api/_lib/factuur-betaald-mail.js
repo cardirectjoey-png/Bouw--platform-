@@ -1,0 +1,99 @@
+// Stuurt de "bedankt voor uw betaling"-mail met de betaalde factuur als
+// PDF-bijlage, zodra een factuur overgaat naar status 'Betaald' — zowel na
+// een handmatige markering (markeerBetaaldFactuurId in facturen.js, voor
+// Rola zonder Mollie-koppeling) als na een bevestigde Mollie-betaling
+// (webhook/live-statuscheck in factuur-publiek.js). Wordt pas aangeroepen
+// nadat de database-update al is bevestigd — de betaling is dan al 100%
+// zeker een feit, dit is puur de follow-upmail erna.
+//
+// Een mislukking hier (bv. e-mail niet geconfigureerd, PDF-rendering faalt)
+// wordt alleen gelogd en gooit bewust geen fout verder — de betaling zelf
+// is al verwerkt en mag daardoor niet alsnog als mislukt ogen.
+
+const { sql } = require('./db');
+const { fillFactuurTemplate } = require('./factuur-template');
+const { renderHtmlToPdf, veiligeBestandsnaam } = require('./pdf-renderer');
+const { sendEmail } = require('./email');
+const { esc, layout, signature } = require('./email-templates');
+const { formatEuro } = require('./prijs-helpers');
+
+function fmtNL(datumWaarde) {
+  if (!datumWaarde) return '';
+  const d = datumWaarde instanceof Date ? datumWaarde : new Date(String(datumWaarde).slice(0, 10) + 'T00:00:00');
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+}
+
+function parsePrijsregels(json) {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
+  try {
+    const { rows } = await sql`
+      SELECT f.*, o.offerte_nummer, k.klantnaam, k.adres, k.postcode, k.stad, k.project, k.factuurpartij, k.email
+      FROM facturen f
+      LEFT JOIN offertes o ON o.id = f.offerte_id
+      JOIN klanten k ON k.id = f.klant_id
+      WHERE f.id = ${factuurId}
+    `;
+    const f = rows[0];
+    if (!f) { console.error('Betaalbevestigingsmail: factuur niet gevonden:', factuurId); return; }
+    // Een creditfactuur is geen betaling om voor te bedanken.
+    if (f.credit_van_factuur_id) return;
+    if (!f.email) { console.warn('Betaalbevestigingsmail overgeslagen: klant heeft geen e-mailadres (factuur ' + factuurId + ')'); return; }
+
+    const factuurHtml = fillFactuurTemplate({
+      klantnaam: f.klantnaam || '',
+      adres: f.adres || '',
+      postcodePlaats: [f.postcode, f.stad].filter(Boolean).join(' '),
+      factuurNummer: f.factuur_nummer,
+      datumFactuur: fmtNL(f.datum_factuur),
+      vervaldatum: fmtNL(f.vervaldatum),
+      offerteNummer: f.offerte_nummer,
+      projectTitel: f.offerte_nummer ? f.project : 'Meerwerk',
+      prijsregels: parsePrijsregels(f.prijsregels),
+      factuurpartij: f.factuurpartij,
+      magOnlineBetalen: false,
+      werkzaamhedenHtml: f.werkzaamheden_html || '',
+      status: 'Betaald',
+      betaaldOp: fmtNL(f.betaald_op),
+      isCreditfactuur: false
+    });
+
+    const pdfBuffer = await renderHtmlToPdf(factuurHtml, baseUrl);
+    const factuurLabel = f.factuur_nummer ? `factuur ${f.factuur_nummer}` : 'uw factuur';
+
+    const emailResult = await sendEmail({
+      to: f.email,
+      subject: `Bedankt voor uw betaling — ${factuurLabel}`,
+      html: layout({
+        title: 'Bedankt voor uw betaling',
+        logoUrl: `${baseUrl}/assets/logo-web.png`,
+        bodyHtml:
+          `<p>Beste ${esc(f.klantnaam || '')},</p>` +
+          `<p>Bedankt voor uw betaling van <strong>${esc(factuurLabel)}</strong>, ter waarde van &euro; ${esc(formatEuro(f.bedrag_incl))} (incl. btw). Wij hebben deze in goede orde ontvangen.</p>` +
+          `<p>Bijgevoegd vindt u de factuur, met de betaalstatus erop vermeld.</p>` +
+          signature()
+      }),
+      attachments: [{
+        filename: `Factuur-${veiligeBestandsnaam(f.factuur_nummer || String(f.id))}.pdf`,
+        content: pdfBuffer.toString('base64')
+      }]
+    });
+
+    if (emailResult.skipped || emailResult.ok === false) {
+      console.error('Versturen betaalbevestigingsmail mislukt:', emailResult.detail || '(e-mail niet geconfigureerd)');
+    }
+  } catch (err) {
+    console.error('Versturen betaalbevestigingsmail mislukt:', err);
+  }
+}
+
+module.exports = { stuurBetaalBevestigingMail };

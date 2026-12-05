@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" href="assets/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="assets/favicon-16x16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>RJ Bouwgroep</title>
+<style>
+  :root{
+    --bg:#0b0f0d; --card-border:#262e29; --gold:#c9a45c; --gold-bright:#e0bd77;
+    --text:#f3efe7; --muted:#9ba39d;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;background:var(--bg);color:var(--text);font-family:'Work Sans',Arial,sans-serif;line-height:1.6;
+    padding:12px 12px 60px;
+  }
+  .wrap{max-width:720px;margin:0 auto;}
+  .state{text-align:center;color:var(--muted);padding:80px 20px;font-size:14px;}
+  /* Bewust GEEN titel/offertenummer/klantnaam/datum erbij — de klant vroeg
+     om een kale afdruk met alleen het logo en de lijst zelf, niets anders
+     (zie werkomschrijvingMailen in api/offertes.js). */
+  .print-knop-rij{text-align:center;margin:0 0 20px;}
+  .print-knop{
+    background:var(--gold);color:#161005;border:none;border-radius:999px;
+    padding:12px 30px;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;
+  }
+  .print-knop:hover{background:var(--gold-bright);}
+  .lijst-box{background:#fff;color:#111;border-radius:10px;padding:28px 24px;border:1px solid #e2ded4;}
+  .lijst-logo{display:block;margin:0 auto 24px;max-width:220px;height:auto;}
+  .lijst-regel{
+    display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid #eee;font-size:15px;
+  }
+  .lijst-regel:last-child{border-bottom:none;}
+  .lijst-vinkje{flex-shrink:0;font-size:17px;line-height:1.3;}
+  .lijst-tekst{flex:1;}
+  .lijst-leverancier{
+    flex-shrink:0;display:inline-block;padding:2px 10px;border-radius:999px;
+    background:var(--gold);color:#161005;font-size:12.5px;font-weight:700;white-space:nowrap;
+  }
+  @media (max-width:520px){
+    .lijst-box{padding:18px;}
+  }
+  /* Zelfde truc als bij het printen vanuit het dashboard (zie dashboard.html,
+     @media print bij de werkomschrijving-detailpagina): de browser tekent
+     zijn eigen kop/voet (paginatitel, datum, URL, paginanummer) in de
+     paginamarge — door die marge op 0 te zetten is er geen ruimte om ze te
+     tekenen en laat de browser ze vanzelf weg. */
+  @media print{
+    @page{margin:0;}
+    body{background:#fff !important;padding:0 !important;}
+    .no-print{display:none !important;}
+    .lijst-box{border:none;padding:24px;}
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div id="content"><div class="state">Bezig met laden&hellip;</div></div>
+</div>
+
+<script>
+  function esc(s) {
+    var d = document.createElement('div');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+  }
+
+  function getToken() {
+    var params = new URLSearchParams(window.location.search);
+    return params.get('token') || '';
+  }
+
+  // Optioneel: alleen de regels van één leverancier tonen (zie het
+  // filter-dropdown bij een materialenlijst in het dashboard, meegegeven via
+  // de "Printen"-link in de mail) — zelfde token, dus geen aparte lijst
+  // nodig per leverancier.
+  function getLeverancierFilter() {
+    var params = new URLSearchParams(window.location.search);
+    return params.get('leverancier') || '';
+  }
+
+  function render(data) {
+    var isMaterialen = data.categorie === 'materialen';
+    var leverancierFilter = getLeverancierFilter();
+    var regels = (isMaterialen && leverancierFilter)
+      ? (data.regels || []).filter(function (r) { return r.leverancier === leverancierFilter; })
+      : (data.regels || []);
+    var regelsHtml = regels.map(function (regel) {
+      var leverancierHtml = isMaterialen && regel.leverancier
+        ? '<span class="lijst-leverancier">' + esc(regel.leverancier) + '</span>'
+        : '';
+      return (
+        '<div class="lijst-regel">' +
+          '<span class="lijst-vinkje">' + (regel.afgevinkt ? '&#9745;' : '&#9744;') + '</span>' +
+          '<span class="lijst-tekst">' + esc(regel.tekst) + '</span>' +
+          leverancierHtml +
+        '</div>'
+      );
+    }).join('') || '<p style="color:#888;">(' + (leverancierFilter ? 'geen regels van deze leverancier' : 'nog geen regels') + ')</p>';
+
+    content.innerHTML =
+      '<div class="print-knop-rij no-print">' +
+        '<button type="button" class="print-knop" id="printenBtn">Printen</button>' +
+      '</div>' +
+      '<div class="lijst-box">' +
+        '<img class="lijst-logo" src="/assets/logo-offerte.png" alt="RJ Bouwgroep">' +
+        regelsHtml +
+      '</div>';
+
+    document.getElementById('printenBtn').addEventListener('click', function () {
+      window.print();
+    });
+  }
+
+  var token = getToken();
+  var content = document.getElementById('content');
+
+  if (!token) {
+    content.innerHTML = '<div class="state">Geen lijst gevonden. Controleer of u de volledige link heeft geopend.</div>';
+  } else {
+    fetch('/api/offerte-publiek?werkomschrijvingToken=' + encodeURIComponent(token), { cache: 'no-store' })
+      .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+      .then(function (result) {
+        if (!result.ok) {
+          content.innerHTML = '<div class="state">Deze lijst kon niet worden gevonden. Neem contact met ons op als u denkt dat dit niet klopt.</div>';
+          return;
+        }
+        render(result.data);
+      })
+      .catch(function () {
+        content.innerHTML = '<div class="state">Er ging iets mis bij het laden. Probeer de pagina te vernieuwen.</div>';
+      });
+  }
+</script>
+
+</body>
+</html>

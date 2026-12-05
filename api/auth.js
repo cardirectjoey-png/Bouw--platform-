@@ -1,0 +1,328 @@
+// Vercel serverless functie: dashboard-login en -logout samen in één bestand
+// (i.p.v. losse login.js/logout.js) vanwege de limiet van 12 serverless
+// functions op het Vercel Hobby-plan.
+//
+// Sinds het SaaS-platform-traject (fase 0, stap 3) is dit per bedrijf: elk
+// bedrijf (zie de bedrijven-tabel) heeft een eigen wachtwoord en een eigen
+// contact-e-mailadres voor de 2FA-code. Welk bedrijf, bepaalt ?bedrijf=
+// (slug) in de URL — ontbreekt die (zoals bij het bestaande, ongewijzigde
+// login.html/POST /api/auth), dan is dat 'rjbouwgroep': RJ Bouwgroep's
+// eigen inloggen verandert hierdoor dus niet.
+//
+// Inloggen gaat in twee stappen (2FA):
+// 1) POST { password } — bij een juist wachtwoord wordt een 6-cijferige
+//    code gemaild naar het bedrijf zijn contact-e-mailadres en een
+//    kortlevend, ondertekend "pending"-cookie gezet. Er is dan nog GEEN
+//    sessie.
+// 2) POST { code } — bij een juiste (nog geldige, niet te vaak foutief
+//    geprobeerde) code wordt de echte sessie gestart, zoals voorheen.
+// DELETE wist het session-cookie weer.
+//
+// Het wachtwoord van elk bedrijf staat gehasht (pgcrypto/bcrypt) in de
+// database, nooit in platte tekst; hetzelfde geldt voor de 2FA-code.
+
+const crypto = require('crypto');
+const { sign, maakSessionToken, getCookie, klopt } = require('./_lib/auth');
+const { sql, ensureSchema } = require('./_lib/db');
+const { sendEmail } = require('./_lib/email');
+const { esc, layout } = require('./_lib/email-templates');
+
+const SESSION_DURATION_MS = 1000 * 60 * 60 * 12; // 12 uur geldig
+const TWEEDE_STAP_GELDIG_MS = 1000 * 60 * 10; // 10 minuten om de code in te vullen
+const MAX_CODE_POGINGEN = 5;
+
+// Ingebouwde brute-force-bescherming op het wachtwoord: na MAX_POGINGEN
+// mislukte pogingen vanaf hetzelfde IP binnen VENSTER_MS moet er gewacht
+// worden. Telt per IP (niet per bedrijf): wie met hetzelfde IP meerdere
+// bedrijf-slugs probeert te raden, loopt alsnog tegen dezelfde limiet aan.
+const VENSTER_MS = 15 * 60 * 1000; // 15 minuten
+const MAX_POGINGEN = 5;
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length) return fwd.split(',')[0].trim();
+  return (req.socket && req.socket.remoteAddress) || '';
+}
+
+function getBaseUrl(req) {
+  const proto = req.headers['x-forwarded-proto'] || 'https';
+  const host = req.headers.host;
+  return `${proto}://${host}`;
+}
+
+async function vindBedrijf(slug) {
+  const { rows } = await sql`
+    SELECT id, naam, slug, wachtwoord_hash, sessie_secret, contact_email, status
+    FROM bedrijven WHERE slug = ${slug}
+  `;
+  return rows[0] || null;
+}
+
+// Bouwt en verifieert het kortlevende "pending"-cookie tussen stap 1 en 2 —
+// zelfde ondertekeningsprincipe als het echte sessie-cookie (zie
+// maakSessionToken in _lib/auth.js), maar draagt ook het id van de
+// bijbehorende login_2fa-rij mee i.p.v. alleen een verlooptijd.
+function maakPendingToken(bedrijfId, loginId, exp, sessieSecret) {
+  return `${bedrijfId}.${loginId}.${exp}.${sign(`${bedrijfId}.${loginId}.${exp}`, sessieSecret)}`;
+}
+
+function leesPendingToken(token, sessieSecret) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 4) return null;
+  const [bedrijfId, loginId, exp, sig] = parts;
+  if (!bedrijfId || !loginId || !exp || !sig || Date.now() > Number(exp)) return null;
+  const expected = sign(`${bedrijfId}.${loginId}.${exp}`, sessieSecret);
+  if (!klopt(sig, expected)) return null;
+  return { bedrijfId: Number(bedrijfId), loginId: Number(loginId) };
+}
+
+function setSessionCookie(res, bedrijf) {
+  const token = maakSessionToken(bedrijf.id, bedrijf.sessie_secret, SESSION_DURATION_MS);
+  res.setHeader('Set-Cookie', [
+    `dashboard_session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_DURATION_MS / 1000)}`,
+    'dashboard_2fa_pending=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0'
+  ]);
+}
+
+// Stap 1 geslaagd (wachtwoord klopt): maakt een nieuwe code aan, mailt die
+// naar het contact-e-mailadres van dit bedrijf en zet het pending-cookie.
+// Een eerder nog openstaande code (bv. van een vorige poging) wordt
+// genegeerd — gewoon opnieuw het wachtwoord invullen stuurt altijd een
+// verse code.
+async function stuurTweedeStapCode(req, res, bedrijf, ip) {
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const codeHash = sign(code, bedrijf.sessie_secret);
+  const verlooptOp = new Date(Date.now() + TWEEDE_STAP_GELDIG_MS);
+
+  let id;
+  try {
+    await sql`DELETE FROM login_2fa WHERE verloopt_op < now()`;
+    const { rows } = await sql`
+      INSERT INTO login_2fa (ip, code_hash, verloopt_op) VALUES (${ip}, ${codeHash}, ${verlooptOp})
+      RETURNING id
+    `;
+    id = rows[0].id;
+  } catch (err) {
+    console.error('Aanmaken inlogcode mislukt:', err);
+    res.status(500).json({ error: 'Inloggen mislukt. Probeer het opnieuw.' });
+    return;
+  }
+
+  const notificationEmail = bedrijf.contact_email || process.env.NOTIFICATION_EMAIL || 'info@rjbouwgroep.nl';
+  const emailResult = await sendEmail({
+    to: notificationEmail,
+    subject: `Inlogcode voor het ${bedrijf.naam}-dashboard`,
+    html: layout({
+      title: 'Inlogcode',
+      logoUrl: `${getBaseUrl(req)}/assets/logo-web.png`,
+      bodyHtml:
+        '<p>Er is zojuist met het juiste wachtwoord ingelogd op het dashboard. Vul onderstaande code in om het inloggen af te ronden:</p>' +
+        '<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:24px 0;">' + esc(code) + '</p>' +
+        '<p>Deze code is 10 minuten geldig. Heb jij dit zelf niet gedaan? Wijzig dan het wachtwoord.</p>'
+    })
+  });
+
+  if (emailResult.skipped || emailResult.ok === false) {
+    console.error('Versturen inlogcode mislukt:', emailResult.detail || 'e-mail niet geconfigureerd (RESEND_API_KEY/RESEND_FROM)');
+    res.status(500).json({ error: 'Kon geen inlogcode versturen. Neem contact op met de beheerder.' });
+    return;
+  }
+
+  res.setHeader(
+    'Set-Cookie',
+    `dashboard_2fa_pending=${maakPendingToken(bedrijf.id, id, Date.now() + TWEEDE_STAP_GELDIG_MS, bedrijf.sessie_secret)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${Math.floor(TWEEDE_STAP_GELDIG_MS / 1000)}`
+  );
+  res.status(200).json({ ok: true, stap: 'code' });
+}
+
+// Stap 2: de ingevulde code tegen de opgeslagen (gehashte) code houden. Het
+// pending-cookie zelf draagt het bedrijf_id, dus dat bedrijf wordt hier
+// opnieuw opgehaald (i.p.v. meegegeven) om zeker te zijn van een actueel
+// sessie_secret/status.
+async function verifieerTweedeStapCode(req, res, code) {
+  const ruwToken = getCookie(req, 'dashboard_2fa_pending');
+  const parts = typeof ruwToken === 'string' ? ruwToken.split('.') : [];
+  const bedrijfIdUitToken = parts.length === 4 ? Number(parts[0]) : null;
+
+  let bedrijf = null;
+  if (bedrijfIdUitToken) {
+    try {
+      const { rows } = await sql`
+        SELECT id, naam, sessie_secret, contact_email, status
+        FROM bedrijven WHERE id = ${bedrijfIdUitToken}
+      `;
+      bedrijf = rows[0] || null;
+    } catch (err) {
+      console.error('Ophalen bedrijf voor 2FA-verificatie mislukt:', err);
+      res.status(500).json({ error: 'Inloggen mislukt. Probeer het opnieuw.' });
+      return;
+    }
+  }
+
+  const pending = bedrijf && bedrijf.status === 'actief'
+    ? leesPendingToken(ruwToken, bedrijf.sessie_secret)
+    : null;
+  if (!pending) {
+    res.status(401).json({ error: 'Je inlogpoging is verlopen. Vul opnieuw je wachtwoord in.' });
+    return;
+  }
+
+  try {
+    const { rows } = await sql`SELECT * FROM login_2fa WHERE id = ${pending.loginId}`;
+    if (!rows.length || new Date(rows[0].verloopt_op).getTime() < Date.now()) {
+      res.status(401).json({ error: 'Deze code is verlopen. Vul opnieuw je wachtwoord in.' });
+      return;
+    }
+    const rij = rows[0];
+    if (rij.pogingen >= MAX_CODE_POGINGEN) {
+      res.status(429).json({ error: 'Te veel foute pogingen. Vul opnieuw je wachtwoord in voor een nieuwe code.' });
+      return;
+    }
+
+    const ingevuld = typeof code === 'string' ? code.trim() : '';
+    const submittedHash = sign(ingevuld, bedrijf.sessie_secret);
+    const juist = klopt(submittedHash, rij.code_hash);
+
+    if (!juist) {
+      await sql`UPDATE login_2fa SET pogingen = pogingen + 1 WHERE id = ${rij.id}`;
+      res.status(401).json({ error: 'Onjuiste code.' });
+      return;
+    }
+
+    await sql`DELETE FROM login_2fa WHERE id = ${rij.id}`;
+  } catch (err) {
+    console.error('Verifiëren inlogcode mislukt:', err);
+    res.status(500).json({ error: 'Inloggen mislukt. Probeer het opnieuw.' });
+    return;
+  }
+
+  setSessionCookie(res, bedrijf);
+  res.status(200).json({ ok: true });
+}
+
+module.exports = async function handler(req, res) {
+  if (req.method === 'DELETE') {
+    res.setHeader(
+      'Set-Cookie',
+      [
+        'dashboard_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0',
+        'dashboard_2fa_pending=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0'
+      ]
+    );
+    res.status(200).json({ ok: true });
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST, DELETE');
+    res.status(405).json({ error: 'Method not allowed' });
+    return;
+  }
+
+  try {
+    await ensureSchema();
+  } catch (err) {
+    // Niet meteen stoppen: bij stap 1 (wachtwoord) vangt de bedrijf-opzoek-
+    // en rate-limit-check hieronder dit zelf af; bij stap 2 (code) loopt
+    // een onbereikbare database alsnog vast op de eigen sql-aanroep daar,
+    // die dat netjes afvangt met een duidelijke foutmelding.
+    console.error('Database niet bereikbaar (login):', err);
+  }
+
+  const body = req.body || {};
+  const ip = getClientIp(req);
+
+  // Stap 2: er wordt een code ingevuld (i.p.v. een wachtwoord) — het
+  // bedrijf zit al in het pending-cookie, hoeft hier niet opnieuw via de
+  // bedrijf-queryparam bepaald te worden.
+  if (typeof body.code === 'string') {
+    await verifieerTweedeStapCode(req, res, body.code);
+    return;
+  }
+
+  // Stap 1: welk bedrijf, en klopt het wachtwoord. ?bedrijf= ontbreekt bij
+  // het bestaande, ongewijzigde login.html → 'rjbouwgroep', zodat RJ
+  // Bouwgroep's eigen inloggen hierdoor niet verandert.
+  const slug = typeof req.query.bedrijf === 'string' && req.query.bedrijf.trim() ? req.query.bedrijf.trim() : 'rjbouwgroep';
+  let bedrijf;
+  try {
+    bedrijf = await vindBedrijf(slug);
+  } catch (err) {
+    console.error('Opzoeken bedrijf bij inloggen mislukt:', err);
+    res.status(500).json({ error: 'Inloggen mislukt. Probeer het opnieuw.' });
+    return;
+  }
+  if (!bedrijf || bedrijf.status !== 'actief' || !bedrijf.wachtwoord_hash || !bedrijf.sessie_secret) {
+    res.status(401).json({ error: 'Onjuist wachtwoord' });
+    return;
+  }
+
+  // Rate-limiting, met dezelfde bestaande aanpak (per IP, niet per bedrijf).
+  let rateLimitActief = false;
+  try {
+    const vensterStart = new Date(Date.now() - VENSTER_MS);
+    const { rows } = await sql`
+      SELECT COUNT(*) AS aantal FROM login_pogingen WHERE ip = ${ip} AND op > ${vensterStart}
+    `;
+    rateLimitActief = true;
+    if (Number(rows[0].aantal) >= MAX_POGINGEN) {
+      res.status(429).json({ error: 'Te veel mislukte inlogpogingen. Probeer het over 15 minuten opnieuw.' });
+      return;
+    }
+  } catch (err) {
+    // Geen database beschikbaar: rate-limiting overslaan i.p.v. inloggen
+    // helemaal te blokkeren — dit is een extra beveiligingslaag, niet de
+    // enige.
+    console.error('Rate-limit-check mislukt (login gaat door zonder limiet):', err);
+  }
+
+  const submitted = typeof body.password === 'string' ? body.password : '';
+  let match = false;
+  try {
+    const { rows } = await sql`
+      SELECT id FROM bedrijven WHERE id = ${bedrijf.id} AND wachtwoord_hash = crypt(${submitted}, wachtwoord_hash)
+    `;
+    match = rows.length > 0;
+  } catch (err) {
+    console.error('Wachtwoordcontrole mislukt:', err);
+    res.status(500).json({ error: 'Inloggen mislukt. Probeer het opnieuw.' });
+    return;
+  }
+
+  if (!match) {
+    if (rateLimitActief) {
+      try {
+        await sql`INSERT INTO login_pogingen (ip) VALUES (${ip})`;
+        // Meteen ook oude pogingen opruimen zodat de tabel niet blijft groeien.
+        await sql`DELETE FROM login_pogingen WHERE op < now() - interval '1 day'`;
+      } catch (err) {
+        console.error('Vastleggen mislukte inlogpoging mislukt:', err);
+      }
+    }
+    res.status(401).json({ error: 'Onjuist wachtwoord' });
+    return;
+  }
+
+  if (rateLimitActief) {
+    try {
+      await sql`DELETE FROM login_pogingen WHERE ip = ${ip}`;
+    } catch (err) {
+      console.error('Opruimen inlogpogingen na succesvol inloggen mislukt:', err);
+    }
+  }
+
+  // 2FA staat standaard aan (de beheer-inbox ontvangt weer mail — het
+  // eerdere TransIP-probleem is opgelost). Noodgreep voor een volgende keer
+  // dat de inbox geen mail ontvangt: zet DASHBOARD_SKIP_2FA op '1' in Vercel
+  // om 2FA tijdelijk over te slaan. Wachtwoord blijft altijd verplicht.
+  // (Geldt nog voor alle bedrijven gelijk — per-bedrijf instelbaar maken
+  // kan een latere stap zijn, zodra dat ergens echt nodig blijkt.)
+  if (process.env.DASHBOARD_SKIP_2FA === '1') {
+    setSessionCookie(res, bedrijf);
+    res.status(200).json({ ok: true });
+    return;
+  }
+
+  await stuurTweedeStapCode(req, res, bedrijf, ip);
+};

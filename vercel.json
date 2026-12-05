@@ -1,0 +1,26 @@
+{
+  "crons": [
+    { "path": "/api/facturen?cron=1", "schedule": "0 6 * * *" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains; preload" },
+        { "key": "Permissions-Policy", "value": "geolocation=(), camera=(), microphone=()" }
+      ]
+    }
+  ],
+  "functions": {
+    "api/factuur-publiek.js": { "maxDuration": 60, "memory": 1024, "includeFiles": "node_modules/@sparticuz/chromium/**" },
+    "api/offerte-publiek.js": { "maxDuration": 60, "memory": 1024, "includeFiles": "node_modules/@sparticuz/chromium/**" },
+    "api/documenten.js": { "maxDuration": 60 },
+    "api/offertes.js": { "maxDuration": 60, "memory": 1024, "includeFiles": "node_modules/@sparticuz/chromium/**" },
+    "api/aanvragen.js": { "maxDuration": 60 },
+    "api/offerte-mailen.js": { "maxDuration": 60 },
+    "api/facturen.js": { "maxDuration": 60, "memory": 1024, "includeFiles": "node_modules/@sparticuz/chromium/**" }
+  }
+}
