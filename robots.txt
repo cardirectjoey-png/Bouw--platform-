@@ -1,7 +1,0 @@
-User-agent: *
-Allow: /
-Disallow: /dashboard.html
-Disallow: /login.html
-Disallow: /api/
-
-Sitemap: https://www.rjbouwgroep.nl/sitemap.xml
