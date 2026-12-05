@@ -242,7 +242,7 @@ function mediaTypeVoor(bestandsnaam, gerapporteerdType) {
 // e-mail), dan wordt er bewust niets opgeslagen: anders vervuilt elke
 // niet-factuur-bijlage die toevallig binnenkomt de wachtrij, terwijl 'm
 // toch nooit iemand zou accepteren.
-async function slaTerControleInkoopfactuurOp({ bestandsnaam, buffer, mediaType, afzender, resendAttachmentId }) {
+async function slaTerControleInkoopfactuurOp({ bestandsnaam, buffer, mediaType, afzender, resendAttachmentId, bedrijfId }) {
   let gegevens = {};
   try {
     gegevens = await ontleedInkoopfactuur({ base64Data: buffer.toString('base64'), mediaType: mediaTypeVoor(bestandsnaam, mediaType) });
@@ -279,13 +279,13 @@ async function slaTerControleInkoopfactuurOp({ bestandsnaam, buffer, mediaType, 
     INSERT INTO inkoop_facturen
       (klant_id, leverancier, leveranciersfactuurnummer, omschrijving, prijsregels, bedrag_excl, btw_percentage, btw_soort,
        grootboek_categorie, ai_opmerking, btw_bedrag, bedrag_incl, factuurdatum, bestandsnaam, blob_url, status, afzender, resend_attachment_id,
-       factuurpartij, grootboeknummer, grootboeknummer_voorstellen)
+       factuurpartij, grootboeknummer, grootboeknummer_voorstellen, bedrijf_id)
     VALUES
       (NULL, ${leverancier}, ${gegevens.leveranciersfactuurnummer || null}, ${gegevens.omschrijving || null}, ${JSON.stringify(prijsregelsVoorOpslag)}, ${totalen.subtotaal},
        ${btwPercentageVoorOpslag}, ${btwSoort}, ${gegevens.grootboekCategorie || null}, ${gegevens.aiOpmerking || null}, ${totalen.btwTotaal}, ${totalen.totaalIncl},
        ${gegevens.factuurdatum || new Date().toISOString().slice(0, 10)},
        ${bestandsnaam}, ${blob.url}, 'ter_controle', ${afzender}, ${resendAttachmentId || null},
-       ${factuurpartij}, ${grootboeknummer}, ${JSON.stringify(voorstellen)})
+       ${factuurpartij}, ${grootboeknummer}, ${JSON.stringify(voorstellen)}, ${bedrijfId})
     RETURNING *
   `;
   return rows[0];
@@ -342,6 +342,19 @@ async function handleInkoopMailWebhook(req, res) {
     return;
   }
 
+  // Eén gedeeld inkoop-mailadres voor het hele platform (nog geen eigen
+  // adres per bedrijf, zie de toelichting bovenaan dit bestand) — tot dat
+  // gebouwd is komt elke binnengekomen inkoopfactuur voorlopig bij RJ
+  // Bouwgroep terecht, net als de publieke aanvraagformulieren zonder
+  // ?bedrijf=-parameter (zie aanvragen.js).
+  const { rows: rjBouwgroepRows } = await sql`SELECT id FROM bedrijven WHERE slug = 'rjbouwgroep'`;
+  if (!rjBouwgroepRows.length) {
+    console.error('Inkoop-mailwebhook: bedrijf "rjbouwgroep" niet gevonden');
+    res.status(500).json({ error: 'Server misconfigured' });
+    return;
+  }
+  const bedrijfId = rjBouwgroepRows[0].id;
+
   const data = event.data;
   const bijlagen = (data.attachments || []).filter((a) => isFactuurBijlage(a.filename));
 
@@ -374,7 +387,8 @@ async function handleInkoopMailWebhook(req, res) {
         buffer,
         mediaType: attachmentData.content_type,
         afzender: data.from,
-        resendAttachmentId: bijlage.id
+        resendAttachmentId: bijlage.id,
+        bedrijfId
       });
     } catch (err) {
       console.error('Inkoop-mailwebhook: verwerken bijlage mislukt:', err);
@@ -395,7 +409,8 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  if (!(await requireSession(req, res))) return;
+  const sessie = await requireSession(req, res);
+  if (!sessie) return;
 
   try {
     await ensureSchema();
@@ -422,7 +437,7 @@ module.exports = async function handler(req, res) {
       const inkoopId = parseInt(req.query.downloadInkoop, 10);
       if (!inkoopId) { res.status(400).json({ error: 'id is ongeldig' }); return; }
       try {
-        const { rows } = await sql`SELECT bestandsnaam, blob_url FROM inkoop_facturen WHERE id = ${inkoopId}`;
+        const { rows } = await sql`SELECT bestandsnaam, blob_url FROM inkoop_facturen WHERE id = ${inkoopId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!rows.length || !rows[0].blob_url) { res.status(404).json({ error: 'Bestand niet gevonden' }); return; }
         const doc = rows[0];
         // De store staat op "private" toegang, dus het bestand moet met een
@@ -461,10 +476,11 @@ module.exports = async function handler(req, res) {
       const klantId = req.query.klant_id ? parseInt(req.query.klant_id, 10) : null;
       try {
         const rows = klantId
-          ? (await sql`SELECT * FROM inkoop_facturen WHERE klant_id = ${klantId} ORDER BY factuurdatum DESC, id DESC`).rows
+          ? (await sql`SELECT * FROM inkoop_facturen WHERE klant_id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId} ORDER BY factuurdatum DESC, id DESC`).rows
           : (await sql`
               SELECT i.*, k.klantnaam FROM inkoop_facturen i
               LEFT JOIN klanten k ON k.id = i.klant_id
+              WHERE i.bedrijf_id = ${sessie.bedrijfId}
               ORDER BY (i.status = 'ter_controle') DESC, i.factuurdatum DESC, i.id DESC LIMIT 300
             `).rows;
         res.status(200).json({
@@ -485,10 +501,11 @@ module.exports = async function handler(req, res) {
       const urenKlantId = req.query.klant_id ? parseInt(req.query.klant_id, 10) : null;
       try {
         const rows = urenKlantId
-          ? (await sql`SELECT * FROM uren_registraties WHERE klant_id = ${urenKlantId} ORDER BY week_start DESC, id DESC`).rows
+          ? (await sql`SELECT * FROM uren_registraties WHERE klant_id = ${urenKlantId} AND bedrijf_id = ${sessie.bedrijfId} ORDER BY week_start DESC, id DESC`).rows
           : (await sql`
               SELECT u.*, k.klantnaam FROM uren_registraties u
               JOIN klanten k ON k.id = u.klant_id
+              WHERE u.bedrijf_id = ${sessie.bedrijfId}
               ORDER BY u.week_start DESC, u.id DESC LIMIT 500
             `).rows;
         res.status(200).json({
@@ -509,7 +526,7 @@ module.exports = async function handler(req, res) {
       const docId = parseInt(req.query.download, 10);
       if (!docId) { res.status(400).json({ error: 'download-id is ongeldig' }); return; }
       try {
-        const { rows } = await sql`SELECT bestandsnaam, blob_url FROM klant_documenten WHERE id = ${docId}`;
+        const { rows } = await sql`SELECT bestandsnaam, blob_url FROM klant_documenten WHERE id = ${docId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!rows.length) { res.status(404).json({ error: 'Document niet gevonden' }); return; }
         const doc = rows[0];
         // Zie de gelijknamige opmerking bij ?downloadInkoop= hierboven: de
@@ -537,7 +554,7 @@ module.exports = async function handler(req, res) {
           SELECT d.*, k.klantnaam
           FROM klant_documenten d
           JOIN klanten k ON k.id = d.klant_id
-          WHERE d.verwijderd_op IS NOT NULL
+          WHERE d.verwijderd_op IS NOT NULL AND d.bedrijf_id = ${sessie.bedrijfId}
           ORDER BY d.verwijderd_op DESC
           LIMIT 200
         `;
@@ -559,7 +576,7 @@ module.exports = async function handler(req, res) {
     }
     try {
       const { rows } = await sql`
-        SELECT * FROM klant_documenten WHERE klant_id = ${klantId} AND verwijderd_op IS NULL ORDER BY geupload_op DESC
+        SELECT * FROM klant_documenten WHERE klant_id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId} AND verwijderd_op IS NULL ORDER BY geupload_op DESC
       `;
       res.status(200).json({ records: rows.map(toRecord) });
     } catch (err) {
@@ -655,7 +672,7 @@ module.exports = async function handler(req, res) {
         return;
       }
       try {
-        const { rows: herlesenRows } = await sql`SELECT bestandsnaam, blob_url FROM inkoop_facturen WHERE id = ${herlesenId}`;
+        const { rows: herlesenRows } = await sql`SELECT bestandsnaam, blob_url FROM inkoop_facturen WHERE id = ${herlesenId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!herlesenRows.length || !herlesenRows[0].blob_url) {
           res.status(404).json({ error: 'Geen bestand gekoppeld aan deze inkoopfactuur om opnieuw te laten uitlezen.' });
           return;
@@ -714,7 +731,8 @@ module.exports = async function handler(req, res) {
           bestandsnaam: bestandsnaamTc,
           buffer: bufferTc,
           mediaType: mediaTypeTc,
-          afzender: 'Handmatig geüpload'
+          afzender: 'Handmatig geüpload',
+          bedrijfId: sessie.bedrijfId
         });
         if (row && row.skipped) {
           res.status(200).json({ skipped: true, reden: row.reden });
@@ -758,6 +776,11 @@ module.exports = async function handler(req, res) {
         return;
       }
 
+      if (klantId) {
+        const { rows: klantCheckRows } = await sql`SELECT id FROM klanten WHERE id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId}`;
+        if (!klantCheckRows.length) { res.status(404).json({ error: 'Klant niet gevonden' }); return; }
+      }
+
       const totalen = berekenPrijsTotalen(prijsregels);
       const gebruikteTarieven = Array.from(new Set(prijsregels.map((r) => r.btwPercentage)));
       const btwPercentage = gebruikteTarieven.length === 1 ? gebruikteTarieven[0] : 21;
@@ -797,11 +820,11 @@ module.exports = async function handler(req, res) {
           INSERT INTO inkoop_facturen
             (klant_id, algemene_categorie, leverancier, leveranciersfactuurnummer, omschrijving, prijsregels, bedrag_excl, btw_percentage, btw_soort,
              grootboek_categorie, ai_opmerking, btw_bedrag, bedrag_incl, factuurdatum, bestandsnaam, blob_url,
-             factuurpartij, grootboeknummer, grootboeknummer_voorstellen)
+             factuurpartij, grootboeknummer, grootboeknummer_voorstellen, bedrijf_id)
           VALUES
             (${klantId}, ${algemeneCategorie}, ${leverancier}, ${leveranciersfactuurnummer || null}, ${omschrijving || null}, ${JSON.stringify(prijsregels)}, ${totalen.subtotaal}, ${btwPercentage},
              ${btwSoort}, ${grootboekCategorie || null}, ${aiOpmerking || null}, ${totalen.btwTotaal}, ${totalen.totaalIncl}, ${factuurdatum}, ${bestandsnaamInkoop || null}, ${blobUrl},
-             ${factuurpartij}, ${grootboeknummer}, ${JSON.stringify(grootboeknummerVoorstellen)})
+             ${factuurpartij}, ${grootboeknummer}, ${JSON.stringify(grootboeknummerVoorstellen)}, ${sessie.bedrijfId})
           RETURNING *
         `;
         res.status(200).json({ record: toInkoopRecord(rows[0]) });
@@ -843,11 +866,18 @@ module.exports = async function handler(req, res) {
       }
 
       try {
+        const { rows: eigenKlanten } = await sql`SELECT id FROM klanten WHERE bedrijf_id = ${sessie.bedrijfId} AND id = ANY(${regels.map((r) => r.klantId)})`;
+        const eigenKlantIds = new Set(eigenKlanten.map((k) => k.id));
+        if (regels.some((r) => !eigenKlantIds.has(r.klantId))) {
+          res.status(404).json({ error: 'Eén of meer klanten in deze urenregels zijn niet gevonden' });
+          return;
+        }
+
         const aangemaakt = [];
         for (const r of regels) {
           const { rows } = await sql`
-            INSERT INTO uren_registraties (klant_id, medewerker, week_start, uren_ma, uren_di, uren_wo, uren_do, uren_vr, uren_za, uren_zo, omschrijving)
-            VALUES (${r.klantId}, ${medewerker}, ${weekStart}, ${r.ma}, ${r.di}, ${r.wo}, ${r.do}, ${r.vr}, ${r.za}, ${r.zo}, ${r.omschrijving})
+            INSERT INTO uren_registraties (klant_id, medewerker, week_start, uren_ma, uren_di, uren_wo, uren_do, uren_vr, uren_za, uren_zo, omschrijving, bedrijf_id)
+            VALUES (${r.klantId}, ${medewerker}, ${weekStart}, ${r.ma}, ${r.di}, ${r.wo}, ${r.do}, ${r.vr}, ${r.za}, ${r.zo}, ${r.omschrijving}, ${sessie.bedrijfId})
             RETURNING *
           `;
           aangemaakt.push(toUrenRecord(rows[0]));
@@ -867,6 +897,15 @@ module.exports = async function handler(req, res) {
 
     if (!klantId || !bestandsnaam || !base64data) {
       res.status(400).json({ error: 'klantId, bestandsnaam en data zijn verplicht' });
+      return;
+    }
+
+    try {
+      const { rows: klantCheckRows } = await sql`SELECT id FROM klanten WHERE id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId}`;
+      if (!klantCheckRows.length) { res.status(404).json({ error: 'Klant niet gevonden' }); return; }
+    } catch (err) {
+      console.error('Controleren klant mislukt:', err);
+      res.status(502).json({ error: 'Controleren klant mislukt', detail: String(err && err.message || err) });
       return;
     }
 
@@ -895,8 +934,8 @@ module.exports = async function handler(req, res) {
       });
 
       const { rows } = await sql`
-        INSERT INTO klant_documenten (klant_id, type, bestandsnaam, blob_url)
-        VALUES (${klantId}, ${type}, ${bestandsnaam}, ${blob.url})
+        INSERT INTO klant_documenten (klant_id, type, bestandsnaam, blob_url, bedrijf_id)
+        VALUES (${klantId}, ${type}, ${bestandsnaam}, ${blob.url}, ${sessie.bedrijfId})
         RETURNING *
       `;
       res.status(200).json({ record: toRecord(rows[0]) });
@@ -914,7 +953,7 @@ module.exports = async function handler(req, res) {
       const urenId = parseInt(body.id, 10);
       if (!urenId) { res.status(400).json({ error: 'id is verplicht' }); return; }
       try {
-        const { rows: bestaandeUrenRows } = await sql`SELECT * FROM uren_registraties WHERE id = ${urenId}`;
+        const { rows: bestaandeUrenRows } = await sql`SELECT * FROM uren_registraties WHERE id = ${urenId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!bestaandeUrenRows.length) { res.status(404).json({ error: 'Niet gevonden' }); return; }
         const bestaandeUren = bestaandeUrenRows[0];
 
@@ -934,12 +973,17 @@ module.exports = async function handler(req, res) {
           return;
         }
 
+        if (urenKlantId !== bestaandeUren.klant_id) {
+          const { rows: urenKlantCheckRows } = await sql`SELECT id FROM klanten WHERE id = ${urenKlantId} AND bedrijf_id = ${sessie.bedrijfId}`;
+          if (!urenKlantCheckRows.length) { res.status(404).json({ error: 'Klant niet gevonden' }); return; }
+        }
+
         const { rows } = await sql`
           UPDATE uren_registraties SET
             klant_id = ${urenKlantId}, medewerker = ${urenMedewerker}, week_start = ${urenWeekStart},
             uren_ma = ${ma}, uren_di = ${di}, uren_wo = ${wo}, uren_do = ${doo}, uren_vr = ${vr}, uren_za = ${za}, uren_zo = ${zo},
             omschrijving = ${urenOmschrijving}
-          WHERE id = ${urenId}
+          WHERE id = ${urenId} AND bedrijf_id = ${sessie.bedrijfId}
           RETURNING *
         `;
         res.status(200).json({ record: toUrenRecord(rows[0]) });
@@ -958,7 +1002,7 @@ module.exports = async function handler(req, res) {
       const inkoopId = parseInt(body.snelstartVersturenInkoopId, 10);
       if (!inkoopId) { res.status(400).json({ error: 'id is verplicht' }); return; }
       try {
-        const { rows: bestaandeRows } = await sql`SELECT * FROM inkoop_facturen WHERE id = ${inkoopId}`;
+        const { rows: bestaandeRows } = await sql`SELECT * FROM inkoop_facturen WHERE id = ${inkoopId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!bestaandeRows.length) { res.status(404).json({ error: 'Inkoopfactuur niet gevonden' }); return; }
         const bestaande = bestaandeRows[0];
         // "Ter controle"-inkoopfacturen (net binnengekomen via de mail, nog
@@ -984,7 +1028,7 @@ module.exports = async function handler(req, res) {
 
         const { rows: claimRows } = await sql`
           UPDATE inkoop_facturen SET snelstart_status = 'bezig'
-          WHERE id = ${inkoopId} AND snelstart_status IN ('niet_verstuurd', 'mislukt')
+          WHERE id = ${inkoopId} AND bedrijf_id = ${sessie.bedrijfId} AND snelstart_status IN ('niet_verstuurd', 'mislukt')
           RETURNING id
         `;
         if (!claimRows.length) {
@@ -1036,9 +1080,14 @@ module.exports = async function handler(req, res) {
         return;
       }
       try {
-        const { rows: bestaandeRows } = await sql`SELECT * FROM inkoop_facturen WHERE id = ${id}`;
+        const { rows: bestaandeRows } = await sql`SELECT * FROM inkoop_facturen WHERE id = ${id} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!bestaandeRows.length) { res.status(404).json({ error: 'Niet gevonden' }); return; }
         const bestaande = bestaandeRows[0];
+
+        if (klantId) {
+          const { rows: klantCheckRows } = await sql`SELECT id FROM klanten WHERE id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId}`;
+          if (!klantCheckRows.length) { res.status(404).json({ error: 'Klant niet gevonden' }); return; }
+        }
 
         const leverancier = (typeof body.leverancier === 'string' && body.leverancier.trim()) || bestaande.leverancier;
         const leveranciersfactuurnummer = typeof body.leveranciersfactuurnummer === 'string'
@@ -1071,7 +1120,7 @@ module.exports = async function handler(req, res) {
             bedrag_excl = ${totalen.subtotaal}, btw_percentage = ${btwPercentage}, btw_soort = ${btwSoort},
             grootboek_categorie = ${grootboekCategorie}, btw_bedrag = ${totalen.btwTotaal}, bedrag_incl = ${totalen.totaalIncl},
             factuurdatum = ${factuurdatum}, factuurpartij = ${factuurpartij}, grootboeknummer = ${grootboeknummer}
-          WHERE id = ${id}
+          WHERE id = ${id} AND bedrijf_id = ${sessie.bedrijfId}
           RETURNING *
         `;
         res.status(200).json({ record: toInkoopRecord(rows[0]) });
@@ -1091,7 +1140,7 @@ module.exports = async function handler(req, res) {
     }
     try {
       const { rows } = await sql`
-        UPDATE klant_documenten SET verwijderd_op = NULL WHERE id = ${id} RETURNING *
+        UPDATE klant_documenten SET verwijderd_op = NULL WHERE id = ${id} AND bedrijf_id = ${sessie.bedrijfId} RETURNING *
       `;
       if (!rows.length) { res.status(404).json({ error: 'Niet gevonden' }); return; }
       res.status(200).json({ record: toRecord(rows[0]) });
@@ -1107,7 +1156,7 @@ module.exports = async function handler(req, res) {
       const urenRegelId = parseInt(req.query.urenRegelId, 10);
       if (!urenRegelId) { res.status(400).json({ error: 'id is verplicht' }); return; }
       try {
-        const { rowCount } = await sql`DELETE FROM uren_registraties WHERE id = ${urenRegelId}`;
+        const { rowCount } = await sql`DELETE FROM uren_registraties WHERE id = ${urenRegelId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!rowCount) { res.status(404).json({ error: 'Niet gevonden' }); return; }
         res.status(200).json({ ok: true });
       } catch (err) {
@@ -1124,7 +1173,7 @@ module.exports = async function handler(req, res) {
       const inkoopId = parseInt(req.query.inkoopfactuurId, 10);
       if (!inkoopId) { res.status(400).json({ error: 'id is verplicht' }); return; }
       try {
-        const { rows } = await sql`DELETE FROM inkoop_facturen WHERE id = ${inkoopId} RETURNING blob_url`;
+        const { rows } = await sql`DELETE FROM inkoop_facturen WHERE id = ${inkoopId} AND bedrijf_id = ${sessie.bedrijfId} RETURNING blob_url`;
         if (!rows.length) { res.status(404).json({ error: 'Niet gevonden' }); return; }
         if (rows[0].blob_url) await del(rows[0].blob_url).catch((err) => console.error('Verwijderen blob mislukt:', err));
         res.status(200).json({ ok: true });
@@ -1148,7 +1197,7 @@ module.exports = async function handler(req, res) {
     }
     try {
       const { rows } = await sql`
-        UPDATE klant_documenten SET verwijderd_op = now() WHERE id = ${id} RETURNING *
+        UPDATE klant_documenten SET verwijderd_op = now() WHERE id = ${id} AND bedrijf_id = ${sessie.bedrijfId} RETURNING *
       `;
       if (!rows.length) { res.status(404).json({ error: 'Niet gevonden' }); return; }
       res.status(200).json({ ok: true });
