@@ -5,7 +5,7 @@
 
 const { sql } = require('./_lib/db');
 const { sendEmail } = require('./_lib/email');
-const { esc, layout, signature, pickRelatedLinks, relatedLinksBlock } = require('./_lib/email-templates');
+const { esc, layout, signature } = require('./_lib/email-templates');
 
 function getBaseUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || 'https';
@@ -91,8 +91,7 @@ module.exports = async function handler(req, res) {
           bodyHtml:
             `<p>Beste ${esc(offerte.klantnaam || '')},</p>` +
             `<p>Bedankt voor uw akkoord op <strong>${esc(offerteLabel)}</strong>. Wij hebben dit in goede orde ontvangen en nemen zo spoedig mogelijk contact met u op om de vervolgstappen te bespreken.</p>` +
-            signature() +
-            relatedLinksBlock(pickRelatedLinks(offerte.project), getBaseUrl(req))
+            signature()
         })
       }).catch((err) => ({ ok: false, detail: String(err && err.message || err) }));
     }

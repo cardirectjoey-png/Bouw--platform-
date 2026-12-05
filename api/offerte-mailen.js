@@ -6,8 +6,7 @@
 const { requireSession } = require('./_lib/auth');
 const { sql, ensureSchema } = require('./_lib/db');
 const { sendEmail } = require('./_lib/email');
-const { esc, layout, button, signature, pickRelatedLinks, relatedLinksBlock } = require('./_lib/email-templates');
-const { kiesRelevanteLinks } = require('./_lib/offerte-suggesties-ai');
+const { esc, layout, button, signature } = require('./_lib/email-templates');
 
 function getBaseUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || 'https';
@@ -62,19 +61,6 @@ module.exports = async function handler(req, res) {
     const link = `${baseUrl}/offerte.html?token=${encodeURIComponent(offerte.token)}`;
     const offerteLabel = offerte.offerte_nummer ? `offerte ${offerte.offerte_nummer}` : 'uw offerte';
 
-    // Laat Claude de daadwerkelijke offerte-inhoud lezen en daaruit de meest
-    // relevante dienst-/blogpagina's voor déze klant kiezen. Lukt dat niet
-    // (geen API-key, storing, timeout), dan valt terug op de eenvoudige
-    // keyword-match op het projectveld zodat de mail hoe dan ook verstuurd
-    // wordt.
-    let relatedLinks;
-    try {
-      relatedLinks = await kiesRelevanteLinks({ offerteHtml: offerte.offerte_html, projectTekst: offerte.project });
-    } catch (err) {
-      console.warn('AI-suggesties voor gerelateerde content mislukt, gebruik fallback:', err && err.message);
-      relatedLinks = pickRelatedLinks(offerte.project);
-    }
-
     const emailResult = await sendEmail({
       to: offerte.email,
       subject: `Uw offerte van RJ Bouwgroep — ${offerteLabel}`,
@@ -86,8 +72,7 @@ module.exports = async function handler(req, res) {
           `<p>Bedankt voor uw aanvraag. Hierbij ontvangt u <strong>${esc(offerteLabel)}</strong> van RJ Bouwgroep. Via onderstaande knop kunt u de offerte bekijken; gaat u akkoord, dan kunt u dit gelijk op die pagina bevestigen.</p>` +
           button('Bekijk uw offerte', link) +
           `<p style="margin-top:26px;">Heeft u vragen? Neem gerust contact met ons op.</p>` +
-          signature() +
-          relatedLinksBlock(relatedLinks, baseUrl)
+          signature()
       })
     });
 
