@@ -149,10 +149,10 @@ function groepeerWerkomschrijvingen(rows) {
 // werkplanning_versies (zie db.js) — dat is de enige plek waar dat gebeurt,
 // dus elke wijziging via genereren/aanpassen/opslaan/terugzetten bouwt
 // automatisch versiegeschiedenis op voor "Terug naar vorige versie".
-async function opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, data }) {
+async function opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, data, bedrijfId }) {
   const json = JSON.stringify(data);
   if (planningId) {
-    const { rows: huidig } = await sql`SELECT data FROM werkplanningen WHERE id = ${planningId} AND offerte_id = ${offerteId}`;
+    const { rows: huidig } = await sql`SELECT data FROM werkplanningen WHERE id = ${planningId} AND offerte_id = ${offerteId} AND bedrijf_id = ${bedrijfId}`;
     if (!huidig.length) {
       const err = new Error('Werkplanning niet gevonden');
       err.status = 404;
@@ -167,14 +167,14 @@ async function opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, da
       )
     `;
     const { rows } = await sql`
-      UPDATE werkplanningen SET data = ${json} WHERE id = ${planningId} AND offerte_id = ${offerteId}
+      UPDATE werkplanningen SET data = ${json} WHERE id = ${planningId} AND offerte_id = ${offerteId} AND bedrijf_id = ${bedrijfId}
       RETURNING id, is_hoofd, naam
     `;
     return Object.assign({ id: String(rows[0].id), isHoofd: rows[0].is_hoofd, naam: rows[0].naam }, data);
   }
   const { rows } = await sql`
-    INSERT INTO werkplanningen (offerte_id, is_hoofd, naam, data)
-    VALUES (${offerteId}, ${!!isHoofd}, ${naam || null}, ${json})
+    INSERT INTO werkplanningen (offerte_id, is_hoofd, naam, data, bedrijf_id)
+    VALUES (${offerteId}, ${!!isHoofd}, ${naam || null}, ${json}, ${bedrijfId})
     RETURNING id, is_hoofd, naam
   `;
   return Object.assign({ id: String(rows[0].id), isHoofd: rows[0].is_hoofd, naam: rows[0].naam }, data);
@@ -185,13 +185,13 @@ async function opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, da
 // er nog geen heeft — gedeeld door "Kopieer deelbare link" en "Mail
 // planning" hieronder, die allebei een werkende /werkplanning.html-link
 // nodig hebben.
-async function zorgVoorWerkplanningToken(planningId) {
-  const { rows } = await sql`SELECT token FROM werkplanningen WHERE id = ${planningId}`;
+async function zorgVoorWerkplanningToken(planningId, bedrijfId) {
+  const { rows } = await sql`SELECT token FROM werkplanningen WHERE id = ${planningId} AND bedrijf_id = ${bedrijfId}`;
   if (!rows.length) return null;
   let token = rows[0].token;
   if (!token) {
     token = crypto.randomBytes(9).toString('base64url');
-    await sql`UPDATE werkplanningen SET token = ${token} WHERE id = ${planningId}`;
+    await sql`UPDATE werkplanningen SET token = ${token} WHERE id = ${planningId} AND bedrijf_id = ${bedrijfId}`;
   }
   return token;
 }
@@ -202,13 +202,13 @@ async function zorgVoorWerkplanningToken(planningId) {
 // het logo en de lijst zelf (geen offerte-/klantgegevens, geen datums),
 // zodat de klant 'm met een echte "Printen"-knop kan afdrukken i.p.v. de
 // (in e-mailclients onwerkbare) JS van een knop in de mail zelf.
-async function zorgVoorWerkomschrijvingToken(werkomschrijvingId) {
-  const { rows } = await sql`SELECT token FROM werkomschrijvingen WHERE id = ${werkomschrijvingId}`;
+async function zorgVoorWerkomschrijvingToken(werkomschrijvingId, bedrijfId) {
+  const { rows } = await sql`SELECT token FROM werkomschrijvingen WHERE id = ${werkomschrijvingId} AND bedrijf_id = ${bedrijfId}`;
   if (!rows.length) return null;
   let token = rows[0].token;
   if (!token) {
     token = crypto.randomBytes(9).toString('base64url');
-    await sql`UPDATE werkomschrijvingen SET token = ${token} WHERE id = ${werkomschrijvingId}`;
+    await sql`UPDATE werkomschrijvingen SET token = ${token} WHERE id = ${werkomschrijvingId} AND bedrijf_id = ${bedrijfId}`;
   }
   return token;
 }
@@ -217,8 +217,8 @@ async function zorgVoorWerkomschrijvingToken(werkomschrijvingId) {
 // aanpassen" (gebruikt door zowel het plan maken als het uitvoeren ervan).
 // Gooit een Error met een .status erop als er iets niet klopt, zodat de
 // aanroeper die rechtstreeks als response-status kan gebruiken.
-async function laadOfferteVoorAanvullen(offerteId) {
-  const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId}`;
+async function laadOfferteVoorAanvullen(offerteId, bedrijfId) {
+  const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId} AND bedrijf_id = ${bedrijfId}`;
   const offerte = rows[0];
   if (!offerte) {
     const err = new Error('Offerte niet gevonden');
@@ -243,9 +243,9 @@ async function laadOfferteVoorAanvullen(offerteId) {
 // zowel het plan maken als het uitvoeren ervan, zie hieronder). Gooit een
 // Error met een .status erop als er iets niet klopt, zodat de aanroeper die
 // rechtstreeks als response-status kan gebruiken.
-async function laadOffertesVoorSamenvoegen(doelId, bronId) {
-  const { rows: doelRows } = await sql`SELECT * FROM offertes WHERE id = ${doelId}`;
-  const { rows: bronRows } = await sql`SELECT * FROM offertes WHERE id = ${bronId}`;
+async function laadOffertesVoorSamenvoegen(doelId, bronId, bedrijfId) {
+  const { rows: doelRows } = await sql`SELECT * FROM offertes WHERE id = ${doelId} AND bedrijf_id = ${bedrijfId}`;
+  const { rows: bronRows } = await sql`SELECT * FROM offertes WHERE id = ${bronId} AND bedrijf_id = ${bedrijfId}`;
   const doel = doelRows[0];
   const bron = bronRows[0];
   if (!doel || !bron) {
@@ -362,7 +362,8 @@ module.exports = async function handler(req, res) {
   // aangekomen wanneer het bewerkformulier weer geopend wordt.
   res.setHeader('Cache-Control', 'no-store');
 
-  if (!(await requireSession(req, res))) return;
+  const sessie = await requireSession(req, res);
+  if (!sessie) return;
 
   try {
     await ensureSchema();
@@ -375,7 +376,7 @@ module.exports = async function handler(req, res) {
   if (req.method === 'GET') {
     if (req.query.volgende === '1') {
       try {
-        const { rows } = await sql`SELECT offerte_nummer FROM offertes WHERE offerte_nummer IS NOT NULL`;
+        const { rows } = await sql`SELECT offerte_nummer FROM offertes WHERE offerte_nummer IS NOT NULL AND bedrijf_id = ${sessie.bedrijfId}`;
         res.status(200).json({ volgendeNummer: volgendeOfferteNummer(rows.map((r) => r.offerte_nummer)) });
       } catch (err) {
         console.error('Bepalen volgend offertenummer mislukt:', err);
@@ -394,16 +395,19 @@ module.exports = async function handler(req, res) {
           SELECT o.*, k.klantnaam, k.email AS klant_email
           FROM offertes o
           JOIN klanten k ON k.id = o.klant_id
+          WHERE o.bedrijf_id = ${sessie.bedrijfId}
           ORDER BY o.aangemaakt_op DESC
           LIMIT 300
         `;
         const { rows: planningRows } = await sql`
           SELECT id, offerte_id, is_hoofd, naam, data FROM werkplanningen
+          WHERE bedrijf_id = ${sessie.bedrijfId}
           ORDER BY offerte_id, is_hoofd DESC, aangemaakt_op ASC
         `;
         const planningenMap = groepeerWerkplanningen(planningRows);
         const { rows: werkomschrijvingRows } = await sql`
           SELECT id, offerte_id, titel, tips, categorie, data, aangemaakt_op FROM werkomschrijvingen
+          WHERE bedrijf_id = ${sessie.bedrijfId}
           ORDER BY offerte_id, aangemaakt_op ASC
         `;
         const werkomschrijvingenMap = groepeerWerkomschrijvingen(werkomschrijvingRows);
@@ -428,17 +432,17 @@ module.exports = async function handler(req, res) {
     }
     try {
       const { rows } = await sql`
-        SELECT * FROM offertes WHERE klant_id = ${klantId} ORDER BY aangemaakt_op DESC
+        SELECT * FROM offertes WHERE klant_id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId} ORDER BY aangemaakt_op DESC
       `;
       const { rows: planningRows } = await sql`
         SELECT id, offerte_id, is_hoofd, naam, data FROM werkplanningen
-        WHERE offerte_id IN (SELECT id FROM offertes WHERE klant_id = ${klantId})
+        WHERE bedrijf_id = ${sessie.bedrijfId} AND offerte_id IN (SELECT id FROM offertes WHERE klant_id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId})
         ORDER BY offerte_id, is_hoofd DESC, aangemaakt_op ASC
       `;
       const planningenMap = groepeerWerkplanningen(planningRows);
       const { rows: werkomschrijvingRows } = await sql`
         SELECT id, offerte_id, titel, tips, categorie, data, aangemaakt_op FROM werkomschrijvingen
-        WHERE offerte_id IN (SELECT id FROM offertes WHERE klant_id = ${klantId})
+        WHERE bedrijf_id = ${sessie.bedrijfId} AND offerte_id IN (SELECT id FROM offertes WHERE klant_id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId})
         ORDER BY offerte_id, aangemaakt_op ASC
       `;
       const werkomschrijvingenMap = groepeerWerkomschrijvingen(werkomschrijvingRows);
@@ -459,7 +463,7 @@ module.exports = async function handler(req, res) {
     // blijven voor elke offerte exact zoals ze waren; alleen de vaste
     // voorwaardensectie wordt vervangen (zie vervangAlgemeneVoorwaardenInOfferteHtml).
     try {
-      const { rows } = await sql`SELECT id, offerte_html FROM offertes WHERE status != 'Akkoord'`;
+      const { rows } = await sql`SELECT id, offerte_html FROM offertes WHERE status != 'Akkoord' AND bedrijf_id = ${sessie.bedrijfId}`;
       const nieuweVoorwaarden = actueleVoorwaardenSectieHtml();
       let bijgewerkt = 0;
       const overgeslagenIds = [];
@@ -469,7 +473,7 @@ module.exports = async function handler(req, res) {
           overgeslagenIds.push(row.id);
           continue;
         }
-        await sql`UPDATE offertes SET offerte_html = ${nieuweHtml} WHERE id = ${row.id}`;
+        await sql`UPDATE offertes SET offerte_html = ${nieuweHtml} WHERE id = ${row.id} AND bedrijf_id = ${sessie.bedrijfId}`;
         bijgewerkt++;
       }
       res.status(200).json({ ok: true, totaalGecontroleerd: rows.length, bijgewerkt, overgeslagenIds });
@@ -495,7 +499,7 @@ module.exports = async function handler(req, res) {
 
     let doel, doelVelden, bronVelden;
     try {
-      ({ doel, doelVelden, bronVelden } = await laadOffertesVoorSamenvoegen(doelId, bronId));
+      ({ doel, doelVelden, bronVelden } = await laadOffertesVoorSamenvoegen(doelId, bronId, sessie.bedrijfId));
     } catch (err) {
       res.status(err.status || 502).json({ error: err.message });
       return;
@@ -547,7 +551,7 @@ module.exports = async function handler(req, res) {
 
     let doel, bron, doelVelden;
     try {
-      ({ doel, bron, doelVelden } = await laadOffertesVoorSamenvoegen(doelId, bronId));
+      ({ doel, bron, doelVelden } = await laadOffertesVoorSamenvoegen(doelId, bronId, sessie.bedrijfId));
     } catch (err) {
       res.status(err.status || 502).json({ error: err.message });
       return;
@@ -555,7 +559,7 @@ module.exports = async function handler(req, res) {
 
     let klant;
     try {
-      const { rows: klantRows } = await sql`SELECT * FROM klanten WHERE id = ${doel.klant_id}`;
+      const { rows: klantRows } = await sql`SELECT * FROM klanten WHERE id = ${doel.klant_id} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!klantRows.length) {
         res.status(404).json({ error: 'Klant niet gevonden' });
         return;
@@ -616,7 +620,7 @@ module.exports = async function handler(req, res) {
       const { rows } = await sql`
         UPDATE offertes
         SET offerte_html = ${offerteHtml}, bedrag = ${bedragLabel}, prijsregels = ${prijsregelsJson}
-        WHERE id = ${doelId}
+        WHERE id = ${doelId} AND bedrijf_id = ${sessie.bedrijfId}
         RETURNING *
       `;
       res.status(200).json({ record: toRecord(rows[0]) });
@@ -642,7 +646,7 @@ module.exports = async function handler(req, res) {
 
     let offerte, offerteVelden;
     try {
-      ({ offerte, velden: offerteVelden } = await laadOfferteVoorAanvullen(offerteId));
+      ({ offerte, velden: offerteVelden } = await laadOfferteVoorAanvullen(offerteId, sessie.bedrijfId));
     } catch (err) {
       res.status(err.status || 502).json({ error: err.message });
       return;
@@ -692,7 +696,7 @@ module.exports = async function handler(req, res) {
 
     let offerte, offerteVelden;
     try {
-      ({ offerte, velden: offerteVelden } = await laadOfferteVoorAanvullen(offerteId));
+      ({ offerte, velden: offerteVelden } = await laadOfferteVoorAanvullen(offerteId, sessie.bedrijfId));
     } catch (err) {
       res.status(err.status || 502).json({ error: err.message });
       return;
@@ -700,7 +704,7 @@ module.exports = async function handler(req, res) {
 
     let klant;
     try {
-      const { rows: klantRows } = await sql`SELECT * FROM klanten WHERE id = ${offerte.klant_id}`;
+      const { rows: klantRows } = await sql`SELECT * FROM klanten WHERE id = ${offerte.klant_id} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!klantRows.length) {
         res.status(404).json({ error: 'Klant niet gevonden' });
         return;
@@ -746,7 +750,7 @@ module.exports = async function handler(req, res) {
 
     try {
       const { rows } = await sql`
-        UPDATE offertes SET offerte_html = ${offerteHtml} WHERE id = ${offerteId} RETURNING *
+        UPDATE offertes SET offerte_html = ${offerteHtml} WHERE id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId} RETURNING *
       `;
       res.status(200).json({ record: toRecord(rows[0]) });
     } catch (err) {
@@ -768,7 +772,7 @@ module.exports = async function handler(req, res) {
 
     let velden;
     try {
-      ({ velden } = await laadOfferteVoorAanvullen(offerteId));
+      ({ velden } = await laadOfferteVoorAanvullen(offerteId, sessie.bedrijfId));
     } catch (err) {
       res.status(err.status || 502).json({ error: err.message });
       return;
@@ -808,7 +812,7 @@ module.exports = async function handler(req, res) {
 
     let offerte;
     try {
-      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId}`;
+      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!rows.length) { res.status(404).json({ error: 'Offerte niet gevonden' }); return; }
       offerte = rows[0];
     } catch (err) {
@@ -839,7 +843,7 @@ module.exports = async function handler(req, res) {
     }
 
     try {
-      const werkplanning = await opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, data });
+      const werkplanning = await opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, data, bedrijfId: sessie.bedrijfId });
       res.status(200).json({ werkplanning });
     } catch (err) {
       console.error('Opslaan werkplanning mislukt:', err);
@@ -871,7 +875,7 @@ module.exports = async function handler(req, res) {
 
     let offerte;
     try {
-      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId}`;
+      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!rows.length) { res.status(404).json({ error: 'Offerte niet gevonden' }); return; }
       offerte = rows[0];
     } catch (err) {
@@ -920,7 +924,7 @@ module.exports = async function handler(req, res) {
     }
 
     try {
-      const werkplanning = await opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, data });
+      const werkplanning = await opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, data, bedrijfId: sessie.bedrijfId });
       res.status(200).json({ werkplanning });
     } catch (err) {
       console.error('Opslaan werkplanning mislukt:', err);
@@ -945,7 +949,7 @@ module.exports = async function handler(req, res) {
       return;
     }
     try {
-      const opgeslagen = await opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, data: werkplanning });
+      const opgeslagen = await opslaanWerkplanningRij({ offerteId, planningId, isHoofd, naam, data: werkplanning, bedrijfId: sessie.bedrijfId });
       res.status(200).json({ werkplanning: opgeslagen });
     } catch (err) {
       console.error('Opslaan werkplanning mislukt:', err);
@@ -967,9 +971,9 @@ module.exports = async function handler(req, res) {
       return;
     }
     try {
-      const { rows: check } = await sql`SELECT id FROM werkplanningen WHERE id = ${planningId} AND offerte_id = ${offerteId}`;
+      const { rows: check } = await sql`SELECT id FROM werkplanningen WHERE id = ${planningId} AND offerte_id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!check.length) { res.status(404).json({ error: 'Werkplanning niet gevonden' }); return; }
-      const token = await zorgVoorWerkplanningToken(planningId);
+      const token = await zorgVoorWerkplanningToken(planningId, sessie.bedrijfId);
       res.status(200).json({ token });
     } catch (err) {
       console.error('Ophalen deel-token mislukt:', err);
@@ -998,7 +1002,7 @@ module.exports = async function handler(req, res) {
         FROM werkplanningen w
         JOIN offertes o ON o.id = w.offerte_id
         JOIN klanten k ON k.id = o.klant_id
-        WHERE w.id = ${planningId} AND w.offerte_id = ${offerteId}
+        WHERE w.id = ${planningId} AND w.offerte_id = ${offerteId} AND w.bedrijf_id = ${sessie.bedrijfId}
       `;
       if (!rows.length) { res.status(404).json({ error: 'Werkplanning niet gevonden' }); return; }
       const r = rows[0];
@@ -1008,7 +1012,7 @@ module.exports = async function handler(req, res) {
         return;
       }
 
-      const token = await zorgVoorWerkplanningToken(planningId);
+      const token = await zorgVoorWerkplanningToken(planningId, sessie.bedrijfId);
       const baseUrl = getBaseUrl(req);
       const link = `${baseUrl}/werkplanning.html?token=${encodeURIComponent(token)}`;
       const planningLabel = r.is_hoofd ? 'de planning' : `de detailplanning "${r.naam || ''}"`;
@@ -1066,7 +1070,10 @@ module.exports = async function handler(req, res) {
     }
     try {
       const { rows } = await sql`
-        SELECT id, data FROM werkplanning_versies WHERE werkplanning_id = ${planningId} ORDER BY aangemaakt_op DESC LIMIT 1
+        SELECT wv.id, wv.data FROM werkplanning_versies wv
+        JOIN werkplanningen w ON w.id = wv.werkplanning_id
+        WHERE wv.werkplanning_id = ${planningId} AND w.bedrijf_id = ${sessie.bedrijfId}
+        ORDER BY wv.aangemaakt_op DESC LIMIT 1
       `;
       if (!rows.length) {
         res.status(404).json({ error: 'Geen eerdere versie beschikbaar om naar terug te gaan' });
@@ -1078,7 +1085,7 @@ module.exports = async function handler(req, res) {
         res.status(500).json({ error: 'Vorige versie kon niet worden gelezen' });
         return;
       }
-      const werkplanning = await opslaanWerkplanningRij({ offerteId, planningId, data: vorigeData });
+      const werkplanning = await opslaanWerkplanningRij({ offerteId, planningId, data: vorigeData, bedrijfId: sessie.bedrijfId });
       await sql`DELETE FROM werkplanning_versies WHERE id = ${rows[0].id}`;
       res.status(200).json({ werkplanning });
     } catch (err) {
@@ -1106,7 +1113,7 @@ module.exports = async function handler(req, res) {
 
     let offerte;
     try {
-      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId}`;
+      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!rows.length) { res.status(404).json({ error: 'Offerte niet gevonden' }); return; }
       offerte = rows[0];
     } catch (err) {
@@ -1146,7 +1153,7 @@ module.exports = async function handler(req, res) {
 
     let offerte;
     try {
-      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId}`;
+      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!rows.length) { res.status(404).json({ error: 'Offerte niet gevonden' }); return; }
       offerte = rows[0];
     } catch (err) {
@@ -1189,7 +1196,7 @@ module.exports = async function handler(req, res) {
 
     let offerte;
     try {
-      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId}`;
+      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!rows.length) { res.status(404).json({ error: 'Offerte niet gevonden' }); return; }
       offerte = rows[0];
     } catch (err) {
@@ -1215,8 +1222,8 @@ module.exports = async function handler(req, res) {
 
     try {
       const { rows } = await sql`
-        INSERT INTO werkomschrijvingen (offerte_id, titel, tips, categorie, data)
-        VALUES (${offerteId}, ${titel}, ${tips || null}, ${categorie}, ${JSON.stringify(data)})
+        INSERT INTO werkomschrijvingen (offerte_id, titel, tips, categorie, data, bedrijf_id)
+        VALUES (${offerteId}, ${titel}, ${tips || null}, ${categorie}, ${JSON.stringify(data)}, ${sessie.bedrijfId})
         RETURNING id, titel, tips, categorie, aangemaakt_op
       `;
       res.status(200).json({ werkomschrijving: Object.assign({ id: String(rows[0].id), titel: rows[0].titel, tips: rows[0].tips, categorie: rows[0].categorie, aangemaaktOp: rows[0].aangemaakt_op }, data) });
@@ -1250,7 +1257,7 @@ module.exports = async function handler(req, res) {
         // RETURNING geeft 'm gewoon terug zoals die al in de rij stond.
         const { rows } = await sql`
           UPDATE werkomschrijvingen SET titel = ${titel}, data = ${json}
-          WHERE id = ${werkomschrijvingId} AND offerte_id = ${offerteId}
+          WHERE id = ${werkomschrijvingId} AND offerte_id = ${offerteId} AND bedrijf_id = ${sessie.bedrijfId}
           RETURNING id, titel, tips, categorie, aangemaakt_op
         `;
         if (!rows.length) { res.status(404).json({ error: 'Werkomschrijving niet gevonden' }); return; }
@@ -1258,8 +1265,8 @@ module.exports = async function handler(req, res) {
         return;
       }
       const { rows } = await sql`
-        INSERT INTO werkomschrijvingen (offerte_id, titel, categorie, data)
-        VALUES (${offerteId}, ${titel}, ${categorie}, ${json})
+        INSERT INTO werkomschrijvingen (offerte_id, titel, categorie, data, bedrijf_id)
+        VALUES (${offerteId}, ${titel}, ${categorie}, ${json}, ${sessie.bedrijfId})
         RETURNING id, titel, tips, categorie, aangemaakt_op
       `;
       res.status(200).json({ werkomschrijving: Object.assign({ id: String(rows[0].id), titel: rows[0].titel, tips: rows[0].tips, categorie: rows[0].categorie, aangemaaktOp: rows[0].aangemaakt_op }, data) });
@@ -1299,7 +1306,7 @@ module.exports = async function handler(req, res) {
         FROM werkomschrijvingen w
         JOIN offertes o ON o.id = w.offerte_id
         JOIN klanten k ON k.id = o.klant_id
-        WHERE w.id = ${werkomschrijvingId} AND w.offerte_id = ${offerteId}
+        WHERE w.id = ${werkomschrijvingId} AND w.offerte_id = ${offerteId} AND w.bedrijf_id = ${sessie.bedrijfId}
       `;
       if (!rows.length) { res.status(404).json({ error: 'Lijst niet gevonden' }); return; }
       const r = rows[0];
@@ -1327,7 +1334,7 @@ module.exports = async function handler(req, res) {
         return `<p style="margin:6px 0;padding:10px 14px;background:#1f2622;border-radius:8px;font-size:15px;line-height:1.5;">${regel.afgevinkt ? '&#9745;' : '&#9744;'} ${escHtmlMail(regel.tekst)}${leverancierHtml}</p>`;
       }).join('') || `<p style="font-size:15px;color:#9ba39d;">(${filterActief ? 'geen regels van deze leverancier' : 'nog geen regels'})</p>`;
 
-      const token = await zorgVoorWerkomschrijvingToken(werkomschrijvingId);
+      const token = await zorgVoorWerkomschrijvingToken(werkomschrijvingId, sessie.bedrijfId);
       const baseUrl = getBaseUrl(req);
       const printLink = `${baseUrl}/werkomschrijving.html?token=${encodeURIComponent(token)}` + (filterActief ? `&leverancier=${encodeURIComponent(leverancierFilter)}` : '');
       const emailResult = await sendEmail({
@@ -1389,7 +1396,7 @@ module.exports = async function handler(req, res) {
 
       let klant;
       try {
-        const { rows: klantRows } = await sql`SELECT * FROM klanten WHERE id = ${klantId}`;
+        const { rows: klantRows } = await sql`SELECT * FROM klanten WHERE id = ${klantId} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!klantRows.length) {
           res.status(404).json({ error: 'Klant niet gevonden' });
           return;
@@ -1447,8 +1454,8 @@ module.exports = async function handler(req, res) {
 
     try {
       const { rows } = await sql`
-        INSERT INTO offertes (klant_id, offerte_nummer, token, offerte_html, bedrag, prijsregels)
-        VALUES (${klantId}, ${offerteNummer}, ${token}, ${offerteHtml}, ${bedragLabel}, ${prijsregelsJson})
+        INSERT INTO offertes (klant_id, offerte_nummer, token, offerte_html, bedrag, prijsregels, bedrijf_id)
+        VALUES (${klantId}, ${offerteNummer}, ${token}, ${offerteHtml}, ${bedragLabel}, ${prijsregelsJson}, ${sessie.bedrijfId})
         RETURNING *
       `;
       res.status(200).json({ record: toRecord(rows[0]) });
@@ -1475,7 +1482,7 @@ module.exports = async function handler(req, res) {
 
     let bestaande;
     try {
-      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${id}`;
+      const { rows } = await sql`SELECT * FROM offertes WHERE id = ${id} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!rows.length) {
         res.status(404).json({ error: 'Offerte niet gevonden' });
         return;
@@ -1559,7 +1566,7 @@ module.exports = async function handler(req, res) {
 
       let klant;
       try {
-        const { rows: klantRows } = await sql`SELECT * FROM klanten WHERE id = ${bestaande.klant_id}`;
+        const { rows: klantRows } = await sql`SELECT * FROM klanten WHERE id = ${bestaande.klant_id} AND bedrijf_id = ${sessie.bedrijfId}`;
         if (!klantRows.length) {
           res.status(404).json({ error: 'Klant niet gevonden' });
           return;
@@ -1595,7 +1602,7 @@ module.exports = async function handler(req, res) {
       const { rows } = await sql`
         UPDATE offertes
         SET offerte_nummer = ${offerteNummer}, offerte_html = ${offerteHtml}, bedrag = ${bedragLabel}, prijsregels = ${prijsregelsJson}
-        WHERE id = ${id}
+        WHERE id = ${id} AND bedrijf_id = ${sessie.bedrijfId}
         RETURNING *
       `;
       res.status(200).json({ record: toRecord(rows[0]) });
@@ -1617,12 +1624,12 @@ module.exports = async function handler(req, res) {
     const planningId = parseInt(req.query.werkplanningId, 10);
     if (!planningId) { res.status(400).json({ error: 'id is verplicht' }); return; }
     try {
-      const { rows } = await sql`SELECT offerte_id, is_hoofd FROM werkplanningen WHERE id = ${planningId}`;
+      const { rows } = await sql`SELECT offerte_id, is_hoofd FROM werkplanningen WHERE id = ${planningId} AND bedrijf_id = ${sessie.bedrijfId}`;
       if (!rows.length) { res.status(404).json({ error: 'Werkplanning niet gevonden' }); return; }
       if (rows[0].is_hoofd) {
-        await sql`DELETE FROM werkplanningen WHERE offerte_id = ${rows[0].offerte_id}`;
+        await sql`DELETE FROM werkplanningen WHERE offerte_id = ${rows[0].offerte_id} AND bedrijf_id = ${sessie.bedrijfId}`;
       } else {
-        await sql`DELETE FROM werkplanningen WHERE id = ${planningId}`;
+        await sql`DELETE FROM werkplanningen WHERE id = ${planningId} AND bedrijf_id = ${sessie.bedrijfId}`;
       }
       res.status(200).json({ ok: true });
     } catch (err) {
@@ -1636,7 +1643,7 @@ module.exports = async function handler(req, res) {
     const werkomschrijvingId = parseInt(req.query.werkomschrijvingId, 10);
     if (!werkomschrijvingId) { res.status(400).json({ error: 'id is verplicht' }); return; }
     try {
-      await sql`DELETE FROM werkomschrijvingen WHERE id = ${werkomschrijvingId}`;
+      await sql`DELETE FROM werkomschrijvingen WHERE id = ${werkomschrijvingId} AND bedrijf_id = ${sessie.bedrijfId}`;
       res.status(200).json({ ok: true });
     } catch (err) {
       console.error('Verwijderen werkomschrijving mislukt:', err);
@@ -1652,7 +1659,7 @@ module.exports = async function handler(req, res) {
       return;
     }
     try {
-      await sql`DELETE FROM offertes WHERE id = ${id}`;
+      await sql`DELETE FROM offertes WHERE id = ${id} AND bedrijf_id = ${sessie.bedrijfId}`;
       res.status(200).json({ ok: true });
     } catch (err) {
       console.error('Verwijderen offerte mislukt:', err);
