@@ -196,14 +196,14 @@ De volledige offerte moet als één zelfstandig HTML-bestand worden opgeleverd.
 
 <header class="hero"><div class="topbar"><div>
 <h1 class="doc-title">OFFERTE {{OFFERTENUMMER}}</h1>
-<p class="subtitle">RJ Bouwgroep</p>
+<p class="subtitle">{{BEDRIJFSNAAM}}</p>
 </div>
-<img class="logo" src="/assets/logo-offerte.png" alt="RJ Bouwgroep logo">
+{{LOGO_BLOCK}}
 </div><div class="hero-actions hero-actions-grid">
   <a class="hero-button" href="#voorwaarden">Algemene voorwaarden</a>
   <a class="hero-button" href="#pdf-hulp">Opslaan als PDF</a>
   <button class="hero-button" type="button" onclick="rolaPrintOffer()">Offerte printen</button>
-  <a class="hero-button" href="https://www.rjbouwgroep.nl" target="_blank" rel="noopener">Bezoek website</a>
+  {{WEBSITE_BUTTON}}
 </div></header>
 <main class="content">
 <div class="meta-grid">
@@ -258,9 +258,9 @@ E-mail: Info@rjbouwgroep.nl
       <div class="topbar">
         <div>
           <h1 class="doc-title">ALGEMENE VOORWAARDEN</h1>
-          <p class="subtitle">RJ Bouwgroep</p>
+          <p class="subtitle">{{BEDRIJFSNAAM}}</p>
         </div>
-        <img class="logo" src="/assets/logo-offerte.png" alt="RJ Bouwgroep logo">
+        {{LOGO_BLOCK}}
       </div>
       <div class="terms-top-actions">
         <a class="hero-button gold" href="#offerte">Terug naar offerte</a>
@@ -332,9 +332,31 @@ function rolaPrintOffer(){
 
 const { escHtml, formatEuro, berekenPrijsTotalen, bouwPrijsSectieHtml } = require('./prijs-helpers');
 
+// Logo in de kop (lichte achtergrond, zie .logo in de CSS hierboven): een
+// <img> als het bedrijf een logo_url heeft ingesteld (zie bedrijven-tabel/
+// Platform-tabblad), anders gewoon de bedrijfsnaam als tekst in hetzelfde
+// vlak — nooit een kapotte afbeelding voor een bedrijf zonder eigen logo.
+function logoBlockHtml(bedrijfsnaam, logoUrl) {
+  return logoUrl
+    ? `<img class="logo" src="${escHtml(logoUrl)}" alt="${escHtml(bedrijfsnaam)} logo">`
+    : `<div class="logo" style="display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;color:#111827;">${escHtml(bedrijfsnaam)}</div>`;
+}
+
+// "Bezoek website"-knop: alleen als het bedrijf een website_url heeft
+// ingesteld, anders valt de knop gewoon weg.
+function websiteButtonHtml(websiteUrl) {
+  return websiteUrl
+    ? `<a class="hero-button" href="${escHtml(websiteUrl)}" target="_blank" rel="noopener">Bezoek website</a>`
+    : '';
+}
+
 // fields: klantnaam, adres, postcodePlaats, offerteNummer, datumOfferte,
-// projectTitel, prijsregels (array, zie hierboven), introductieHtml
-// en werkzaamhedenHtml (al kant-en-klare HTML, NIET escapen).
+// projectTitel, prijsregels (array, zie hierboven), introductieHtml,
+// werkzaamhedenHtml (al kant-en-klare HTML, NIET escapen), bedrijfsnaam,
+// optioneel logoUrl/websiteUrl (zie bedrijven-tabel — branding per bedrijf,
+// fase 0 stap 5). Het "Opdrachtnemer"-adres/KvK/BTW en de algemene
+// voorwaarden hieronder blijven bewust RJ Bouwgroep-specifiek: die vereisen
+// een eigen bedrijfsprofiel/voorwaarden-per-bedrijf, wat een latere stap is.
 function fillOfferteTemplate(fields) {
   return TEMPLATE
     .replace(/{{KLANTNAAM}}/g, escHtml(fields.klantnaam))
@@ -343,6 +365,9 @@ function fillOfferteTemplate(fields) {
     .replace(/{{OFFERTENUMMER}}/g, escHtml(fields.offerteNummer))
     .replace(/{{DATUM_OFFERTE}}/g, escHtml(fields.datumOfferte))
     .replace(/{{PROJECT_TITEL}}/g, escHtml(fields.projectTitel))
+    .replace(/{{BEDRIJFSNAAM}}/g, escHtml(fields.bedrijfsnaam || 'RJ Bouwgroep'))
+    .replace(/{{LOGO_BLOCK}}/g, logoBlockHtml(fields.bedrijfsnaam || 'RJ Bouwgroep', fields.logoUrl))
+    .replace('{{WEBSITE_BUTTON}}', websiteButtonHtml(fields.websiteUrl))
     .replace('{{PRIJS_SECTIE_HTML}}', bouwPrijsSectieHtml(fields.prijsregels))
     .replace('{{INTRODUCTIE_HTML}}', fields.introductieHtml)
     .replace('{{WERKZAAMHEDEN_HTML}}', fields.werkzaamhedenHtml);

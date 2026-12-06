@@ -25,7 +25,7 @@ const crypto = require('crypto');
 const { sign, maakSessionToken, getCookie, klopt, requireSession } = require('./_lib/auth');
 const { sql, ensureSchema } = require('./_lib/db');
 const { sendEmail } = require('./_lib/email');
-const { esc, layout } = require('./_lib/email-templates');
+const { esc, layout, resolveLogoUrl } = require('./_lib/email-templates');
 
 const SESSION_DURATION_MS = 1000 * 60 * 60 * 12; // 12 uur geldig
 const TWEEDE_STAP_GELDIG_MS = 1000 * 60 * 10; // 10 minuten om de code in te vullen
@@ -68,7 +68,7 @@ function toBedrijfRecord(row) {
 
 async function vindBedrijf(slug) {
   const { rows } = await sql`
-    SELECT id, naam, slug, wachtwoord_hash, sessie_secret, contact_email, status
+    SELECT id, naam, slug, wachtwoord_hash, sessie_secret, contact_email, status, logo_url_email, website_url
     FROM bedrijven WHERE slug = ${slug}
   `;
   return rows[0] || null;
@@ -131,7 +131,10 @@ async function stuurTweedeStapCode(req, res, bedrijf, ip) {
     subject: `Inlogcode voor het ${bedrijf.naam}-dashboard`,
     html: layout({
       title: 'Inlogcode',
-      logoUrl: `${getBaseUrl(req)}/assets/logo-web.png`,
+      bedrijfsnaam: bedrijf.naam,
+      contactEmail: bedrijf.contact_email,
+      websiteUrl: bedrijf.website_url,
+      logoUrl: resolveLogoUrl(bedrijf.logo_url_email, getBaseUrl(req)),
       bodyHtml:
         '<p>Er is zojuist met het juiste wachtwoord ingelogd op het dashboard. Vul onderstaande code in om het inloggen af te ronden:</p>' +
         '<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:24px 0;">' + esc(code) + '</p>' +
@@ -288,7 +291,6 @@ async function handlePlatformNieuwBedrijf(req, res, sessie, invoer) {
         subject: `Welkom — toegang tot het ${naam}-dashboard`,
         html: layout({
           title: 'Welkom',
-          logoUrl: `${getBaseUrl(req)}/assets/logo-web.png`,
           bodyHtml:
             `<p>Er is een dashboard-account voor <strong>${esc(naam)}</strong> aangemaakt.</p>` +
             `<p>Inloggen kan via: <a href="${esc(loginUrl)}">${esc(loginUrl)}</a><br>Gebruik het wachtwoord dat bij het aanmaken is ingesteld.</p>`

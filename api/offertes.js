@@ -20,7 +20,7 @@ const { genereerWerkomschrijving } = require('./_lib/werkomschrijving-ai');
 const { bouwWerkplanningXlsx, bouwWerkplanningPrintHtml } = require('./_lib/werkplanning-xlsx');
 const { renderHtmlToPdf } = require('./_lib/pdf-renderer');
 const { sendEmail } = require('./_lib/email');
-const { esc: escHtmlMail, layout, button, signature } = require('./_lib/email-templates');
+const { esc: escHtmlMail, layout, button, signature, resolveLogoUrl } = require('./_lib/email-templates');
 
 function getBaseUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || 'https';
@@ -519,7 +519,8 @@ module.exports = async function handler(req, res) {
       planResultaat = await maakWijzigingsplan({
         projectTitel: doelVelden.projectTitel,
         werkzaamhedenHtml: doelVelden.werkzaamhedenHtml,
-        instructie
+        instructie,
+        bedrijfsnaam: sessie.naam
       });
     } catch (err) {
       if (err.code === 'NO_API_KEY') {
@@ -577,7 +578,8 @@ module.exports = async function handler(req, res) {
         projectTitel: doelVelden.projectTitel,
         introductieHtml: doelVelden.introductieHtml,
         werkzaamhedenHtml: doelVelden.werkzaamhedenHtml,
-        plan
+        plan,
+        bedrijfsnaam: sessie.naam
       });
     } catch (err) {
       if (err.code === 'NO_API_KEY') {
@@ -608,7 +610,10 @@ module.exports = async function handler(req, res) {
       projectTitel: doelVelden.projectTitel,
       prijsregels: samengevoegdePrijsregels,
       introductieHtml: inhoud.introductieHtml,
-      werkzaamhedenHtml: inhoud.werkzaamhedenHtml
+      werkzaamhedenHtml: inhoud.werkzaamhedenHtml,
+      bedrijfsnaam: sessie.naam,
+      logoUrl: sessie.logoUrl,
+      websiteUrl: sessie.websiteUrl
     });
 
     const bedragLabel = samengevoegdePrijsregels.length
@@ -665,7 +670,8 @@ module.exports = async function handler(req, res) {
       planResultaat = await maakWijzigingsplan({
         projectTitel: offerteVelden.projectTitel,
         werkzaamhedenHtml: offerteVelden.werkzaamhedenHtml,
-        instructie: volledigeInstructie
+        instructie: volledigeInstructie,
+        bedrijfsnaam: sessie.naam
       });
     } catch (err) {
       if (err.code === 'NO_API_KEY') {
@@ -722,7 +728,8 @@ module.exports = async function handler(req, res) {
         projectTitel: offerteVelden.projectTitel,
         introductieHtml: offerteVelden.introductieHtml,
         werkzaamhedenHtml: offerteVelden.werkzaamhedenHtml,
-        plan
+        plan,
+        bedrijfsnaam: sessie.naam
       });
     } catch (err) {
       if (err.code === 'NO_API_KEY') {
@@ -745,7 +752,10 @@ module.exports = async function handler(req, res) {
       projectTitel: offerteVelden.projectTitel,
       prijsregels: bestaandePrijsregels,
       introductieHtml: inhoud.introductieHtml,
-      werkzaamhedenHtml: inhoud.werkzaamhedenHtml
+      werkzaamhedenHtml: inhoud.werkzaamhedenHtml,
+      bedrijfsnaam: sessie.naam,
+      logoUrl: sessie.logoUrl,
+      websiteUrl: sessie.websiteUrl
     });
 
     try {
@@ -830,7 +840,8 @@ module.exports = async function handler(req, res) {
         werkzaamhedenHtml: velden.werkzaamhedenHtml,
         aanwijzingen,
         beginDatum,
-        eindDatum
+        eindDatum,
+        bedrijfsnaam: sessie.naam
       });
     } catch (err) {
       if (err.code === 'NO_API_KEY') {
@@ -894,7 +905,8 @@ module.exports = async function handler(req, res) {
         eindDatum: huidigeWerkplanning.eindDatum,
         huidigeWerkzaamheden: huidigeWerkplanning.werkzaamheden,
         huidigeCellen: huidigeWerkplanning.cellen,
-        instructie
+        instructie,
+        bedrijfsnaam: sessie.naam
       });
     } catch (err) {
       if (err.code === 'NO_API_KEY') {
@@ -1024,16 +1036,19 @@ module.exports = async function handler(req, res) {
 
       const emailResult = await sendEmail({
         to: ontvanger,
-        subject: `Planning van RJ Bouwgroep${offerteLabel}`,
+        subject: `Planning van ${sessie.naam}${offerteLabel}`,
         html: layout({
           title: 'Planning',
-          logoUrl: `${baseUrl}/assets/logo-web.png`,
+          bedrijfsnaam: sessie.naam,
+          contactEmail: sessie.contactEmail,
+          websiteUrl: sessie.websiteUrl,
+          logoUrl: resolveLogoUrl(sessie.logoUrlEmail, baseUrl),
           bodyHtml:
             `<p>${begroeting}</p>` +
-            `<p>Hierbij ontvangt u ${escHtmlMail(planningLabel)}${escHtmlMail(offerteLabel)} van RJ Bouwgroep. Via onderstaande knop kunt u het rooster bekijken.</p>` +
+            `<p>Hierbij ontvangt u ${escHtmlMail(planningLabel)}${escHtmlMail(offerteLabel)} van ${escHtmlMail(sessie.naam)}. Via onderstaande knop kunt u het rooster bekijken.</p>` +
             button('Bekijk de planning', link) +
             `<p style="margin-top:26px;">Heeft u vragen? Neem gerust contact met ons op.</p>` +
-            signature()
+            signature(sessie.naam)
         })
       });
 
@@ -1126,7 +1141,7 @@ module.exports = async function handler(req, res) {
     const titel = (offerte.offerte_nummer || 'Offerte') + (velden.projectTitel ? ' — ' + velden.projectTitel : '');
 
     try {
-      const base64 = await bouwWerkplanningXlsx({ titel, planning: werkplanning });
+      const base64 = await bouwWerkplanningXlsx({ titel, planning: werkplanning, bedrijfsnaam: sessie.naam });
       const bestandsnaam = 'Werkplanning_' + String(offerte.offerte_nummer || offerteId).replace(/[^a-z0-9_-]/gi, '_') + '.xlsx';
       res.status(200).json({ base64, bestandsnaam });
     } catch (err) {
@@ -1209,7 +1224,7 @@ module.exports = async function handler(req, res) {
 
     let data;
     try {
-      data = await genereerWerkomschrijving({ projectTitel: velden.projectTitel, werkzaamhedenHtml: velden.werkzaamhedenHtml, titel, tips, categorie });
+      data = await genereerWerkomschrijving({ projectTitel: velden.projectTitel, werkzaamhedenHtml: velden.werkzaamhedenHtml, titel, tips, categorie, bedrijfsnaam: sessie.naam });
     } catch (err) {
       if (err.code === 'NO_API_KEY') {
         res.status(500).json({ error: 'AI-generatie is niet geconfigureerd (ANTHROPIC_API_KEY ontbreekt)' });
@@ -1342,14 +1357,17 @@ module.exports = async function handler(req, res) {
         subject: `${soortLabel}: ${r.titel}${offerteLabel}${filterLabelPlain}`,
         html: layout({
           title: soortLabel,
-          logoUrl: `${baseUrl}/assets/logo-web.png`,
+          bedrijfsnaam: sessie.naam,
+          contactEmail: sessie.contactEmail,
+          websiteUrl: sessie.websiteUrl,
+          logoUrl: resolveLogoUrl(sessie.logoUrlEmail, baseUrl),
           bodyHtml:
             `<p>${begroeting}</p>` +
-            `<p>Hierbij ontvangt u de ${escHtmlMail(soortLabel.toLowerCase())} "${escHtmlMail(r.titel)}"${escHtmlMail(offerteLabel)}${filterLabelHtml} van RJ Bouwgroep.</p>` +
+            `<p>Hierbij ontvangt u de ${escHtmlMail(soortLabel.toLowerCase())} "${escHtmlMail(r.titel)}"${escHtmlMail(offerteLabel)}${filterLabelHtml} van ${escHtmlMail(sessie.naam)}.</p>` +
             regelsHtml +
             button('Printen', printLink) +
             `<p style="margin-top:26px;">Heeft u vragen? Neem gerust contact met ons op.</p>` +
-            signature()
+            signature(sessie.naam)
         })
       });
 
@@ -1410,7 +1428,7 @@ module.exports = async function handler(req, res) {
 
       let inhoud;
       try {
-        inhoud = await genereerOfferteInhoud({ projectTitel, werkomschrijvingTekst, extraInstructie });
+        inhoud = await genereerOfferteInhoud({ projectTitel, werkomschrijvingTekst, extraInstructie, bedrijfsnaam: sessie.naam });
       } catch (err) {
         if (err.code === 'NO_API_KEY') {
           res.status(500).json({ error: 'AI-generatie is niet geconfigureerd (ANTHROPIC_API_KEY ontbreekt)' });
@@ -1432,7 +1450,10 @@ module.exports = async function handler(req, res) {
         projectTitel,
         prijsregels,
         introductieHtml: inhoud.introductieHtml,
-        werkzaamhedenHtml: inhoud.werkzaamhedenHtml
+        werkzaamhedenHtml: inhoud.werkzaamhedenHtml,
+        bedrijfsnaam: sessie.naam,
+        logoUrl: sessie.logoUrl,
+        websiteUrl: sessie.websiteUrl
       });
 
       bedragLabel = prijsregels.length
@@ -1530,7 +1551,7 @@ module.exports = async function handler(req, res) {
           return;
         }
         try {
-          const inhoud = await genereerOfferteInhoud({ projectTitel, werkomschrijvingTekst, extraInstructie });
+          const inhoud = await genereerOfferteInhoud({ projectTitel, werkomschrijvingTekst, extraInstructie, bedrijfsnaam: sessie.naam });
           introductieHtml = inhoud.introductieHtml;
           werkzaamhedenHtml = inhoud.werkzaamhedenHtml;
         } catch (err) {
@@ -1589,7 +1610,10 @@ module.exports = async function handler(req, res) {
         projectTitel,
         prijsregels: eindePrijsregels,
         introductieHtml,
-        werkzaamhedenHtml
+        werkzaamhedenHtml,
+        bedrijfsnaam: sessie.naam,
+        logoUrl: sessie.logoUrl,
+        websiteUrl: sessie.websiteUrl
       });
 
       bedragLabel = eindePrijsregels.length

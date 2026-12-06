@@ -156,7 +156,7 @@ const TEMPLATE = `<!doctype html>
 <h1 class="doc-title">{{DOC_TITEL}} {{FACTUURNUMMER}}</h1>
 <p class="subtitle">{{BEDRIJFSNAAM}}{{STATUS_PILL}}</p>
 </div>
-<img class="logo" src="/assets/logo-offerte.png" alt="RJ Bouwgroep logo">
+{{LOGO_BLOCK}}
 </div><div class="hero-actions">
   <button class="hero-button" type="button" onclick="window.print()">Factuur printen / als PDF opslaan</button>
 </div></header>
@@ -187,7 +187,7 @@ const TEMPLATE = `<!doctype html>
 {{PRIJS_SECTIE_HTML}}
 </section>
 {{BETAALINFO_HTML}}
-<p class="closing">Voor deze factuur gelden de algemene voorwaarden van RJ Bouwgroep.</p>
+<p class="closing">Voor deze factuur gelden de algemene voorwaarden van {{BEDRIJFSNAAM}}.</p>
 <div class="footer-note">
 <strong>{{BEDRIJFSNAAM}}</strong><br>
 {{BEDRIJF_ADRES}}, {{BEDRIJF_POSTCODE_PLAATS}}<br>
@@ -207,8 +207,20 @@ E-mail: Info@rjbouwgroep.nl
 // meerwerkfactuur). Voor een creditfactuur ook: isCreditfactuur (bool),
 // creditVoorNummer/creditVoorDatum (van de gecrediteerde factuur) en
 // optioneel creditReden.
+// Logo in de kop: dit is het logo van de SaaS-tenant (het bedrijf dat het
+// platform gebruikt — zie bedrijven.logo_url), NIET van de factuurpartij
+// (bedrijf/bedrijfVoor hieronder, Rola/JL — het "Opdrachtnemer"-blok met
+// adres/KvK/BTW blijft bewust RJ Bouwgroep-specifiek). Zonder logo_url valt
+// dit terug op de tenant-naam als tekst, nooit op de factuurpartij-naam.
+function logoBlockHtml(tenantNaam, logoUrl) {
+  return logoUrl
+    ? `<img class="logo" src="${escHtml(logoUrl)}" alt="${escHtml(tenantNaam)} logo">`
+    : `<div class="logo" style="display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;color:#111827;">${escHtml(tenantNaam)}</div>`;
+}
+
 function fillFactuurTemplate(fields) {
   const bedrijf = bedrijfVoor(fields.factuurpartij);
+  const tenantNaam = fields.bedrijfsnaam || bedrijf.naam;
   const referentieHtml = (fields.offerteNummer || fields.projectTitel)
     ? '<div class="project-card"><strong>' +
         (fields.projectTitel ? 'Project: ' + escHtml(fields.projectTitel) : 'Referentie') +
@@ -278,6 +290,7 @@ function fillFactuurTemplate(fields) {
     .replace(/{{BEDRIJF_KVK}}/g, escHtml(bedrijf.kvk))
     .replace(/{{BEDRIJF_BTW}}/g, escHtml(bedrijf.btwNummer))
     .replace(/{{BEDRIJF_IBAN}}/g, escHtml(bedrijf.iban))
+    .replace(/{{LOGO_BLOCK}}/g, logoBlockHtml(tenantNaam, fields.logoUrl))
     .replace('{{STATUS_PILL}}', statusPillHtml)
     .replace('{{VERVALDATUM_REGEL_HTML}}', vervaldatumRegelHtml)
     .replace('{{CREDIT_REFERENTIE_HTML}}', creditReferentieHtml)

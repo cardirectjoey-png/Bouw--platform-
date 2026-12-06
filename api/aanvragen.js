@@ -9,7 +9,7 @@ const { requireSession } = require('./_lib/auth');
 const { sql, ensureSchema } = require('./_lib/db');
 const { genereerAanvraagSamenvatting } = require('./_lib/aanvraag-ai');
 const { sendEmail } = require('./_lib/email');
-const { esc, layout, signature } = require('./_lib/email-templates');
+const { esc, layout, signature, resolveLogoUrl } = require('./_lib/email-templates');
 
 function str(v) {
   return typeof v === 'string' ? v.trim() : '';
@@ -83,7 +83,10 @@ module.exports = async function handler(req, res) {
     const slug = typeof req.query.bedrijf === 'string' && req.query.bedrijf.trim() ? req.query.bedrijf.trim() : 'rjbouwgroep';
     let bedrijf;
     try {
-      const { rows } = await sql`SELECT id FROM bedrijven WHERE slug = ${slug} AND status = 'actief'`;
+      const { rows } = await sql`
+        SELECT id, naam, contact_email, logo_url_email, website_url
+        FROM bedrijven WHERE slug = ${slug} AND status = 'actief'
+      `;
       bedrijf = rows[0];
     } catch (err) {
       console.error('Opzoeken bedrijf bij aanvraag mislukt:', err);
@@ -115,8 +118,7 @@ module.exports = async function handler(req, res) {
     // antwoord bevriezen, waardoor een niet-afgewachte mail soms nooit
     // daadwerkelijk verstuurd wordt.
     const baseUrl = getBaseUrl(req);
-    const logoUrl = `${baseUrl}/assets/logo-web.png`;
-    const notificationEmail = process.env.NOTIFICATION_EMAIL || 'info@rjbouwgroep.nl';
+    const notificationEmail = bedrijf.contact_email || process.env.NOTIFICATION_EMAIL || 'info@rjbouwgroep.nl';
     const dienstLabel = type ? ` — ${type}` : '';
 
     await sendEmail({
@@ -133,14 +135,17 @@ module.exports = async function handler(req, res) {
     if (email) {
       await sendEmail({
         to: email,
-        subject: 'Bedankt voor uw aanvraag — RJ Bouwgroep',
+        subject: `Bedankt voor uw aanvraag — ${bedrijf.naam}`,
         html: layout({
           title: 'Bedankt voor uw aanvraag',
-          logoUrl,
+          bedrijfsnaam: bedrijf.naam,
+          contactEmail: bedrijf.contact_email,
+          websiteUrl: bedrijf.website_url,
+          logoUrl: resolveLogoUrl(bedrijf.logo_url_email, baseUrl),
           bodyHtml:
             `<p>Beste ${esc(naam)},</p>` +
-            `<p>Bedankt voor uw aanvraag bij RJ Bouwgroep. Wij hebben deze in goede orde ontvangen en nemen binnen 1 werkdag contact met u op.</p>` +
-            signature()
+            `<p>Bedankt voor uw aanvraag bij ${esc(bedrijf.naam)}. Wij hebben deze in goede orde ontvangen en nemen binnen 1 werkdag contact met u op.</p>` +
+            signature(bedrijf.naam)
         })
       }).catch((err) => console.error('Ontvangstbevestiging aanvraag mislukt:', err));
     }
@@ -190,7 +195,8 @@ module.exports = async function handler(req, res) {
             dienst: aanvraag.dienst,
             gewenstePeriode: aanvraag.gewenste_periode,
             indicatieBudget: aanvraag.indicatie_budget,
-            omschrijvingProject: aanvraag.omschrijving_project
+            omschrijvingProject: aanvraag.omschrijving_project,
+            bedrijfsnaam: sessie.naam
           });
         } catch (err) {
           if (err.code === 'NO_API_KEY') {

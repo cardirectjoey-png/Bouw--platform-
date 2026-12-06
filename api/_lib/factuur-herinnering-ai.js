@@ -36,7 +36,7 @@ function toonInstructie(dagenTeLaat) {
   return `De betaaltermijn is al ${dagenTeLaat} dagen verlopen; schrijf een formele, dringende laatste herinnering.`;
 }
 
-async function genereerHerinneringstekst({ klantnaam, factuurNummer, bedragLabel, vervaldatumLabel, dagenTeLaat }) {
+async function genereerHerinneringstekst({ klantnaam, factuurNummer, bedragLabel, vervaldatumLabel, dagenTeLaat, bedrijfsnaam }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     const err = new Error('ANTHROPIC_API_KEY niet geconfigureerd');
@@ -49,7 +49,7 @@ async function genereerHerinneringstekst({ klantnaam, factuurNummer, bedragLabel
   const response = await client.messages.create({
     model: 'claude-sonnet-5',
     max_tokens: 600,
-    system: `Je schrijft voor RJ Bouwgroep (bouwbedrijf) een betalingsherinnering aan een klant, in zakelijk maar vriendelijk Nederlands ("wij"/"u", geen spreektaal). ${toonInstructie(dagenTeLaat)} Noem het factuurnummer en het bedrag. Schrijf geen aanhef ("Beste ...") en geen afsluiting/ondertekening — die worden er automatisch omheen gezet. Verzin geen extra toezeggingen zoals betalingsregelingen, kortingen of telefoonnummers.`,
+    system: `Je schrijft voor ${bedrijfsnaam || 'RJ Bouwgroep'} (bouwbedrijf) een betalingsherinnering aan een klant, in zakelijk maar vriendelijk Nederlands ("wij"/"u", geen spreektaal). ${toonInstructie(dagenTeLaat)} Noem het factuurnummer en het bedrag. Schrijf geen aanhef ("Beste ...") en geen afsluiting/ondertekening — die worden er automatisch omheen gezet. Verzin geen extra toezeggingen zoals betalingsregelingen, kortingen of telefoonnummers.`,
     tools: [TOOL],
     tool_choice: { type: 'tool', name: 'herinnering_tekst' },
     messages: [{

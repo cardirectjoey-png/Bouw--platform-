@@ -669,6 +669,37 @@ function ensureSchema() {
       sql`
         UPDATE bedrijven SET wachtwoord_hash = crypt(${process.env.DASHBOARD_PASSWORD || ''}, gen_salt('bf'))
         WHERE slug = 'rjbouwgroep' AND wachtwoord_hash IS NULL
+      `,
+
+      // === Branding per bedrijf (SaaS-platform, fase 0, stap 5) ===
+      // logo_url: logo voor offerte-/factuur-PDF's (lichte achtergrond) en
+      // in e-mails die op een lichte kop renderen. logo_url_email: apart
+      // logo voor de e-maillayout (donkere kop, zie email-templates.js) —
+      // RJ Bouwgroep heeft daarvoor al een los, transparant logo
+      // (logo-web.png) naast het PDF-logo (logo-offerte.png); een nieuw
+      // bedrijf zonder eigen logo krijgt in plaats daarvan gewoon de
+      // bedrijfsnaam als tekst getoond (zie de aanroepende code). Allebei
+      // relatieve of absolute URL's: een relatief pad (zoals bij RJ
+      // Bouwgroep) wordt door de aanroepende code zelf tegen de juiste
+      // basis-URL opgelost waar dat nodig is (e-mail); in de PDF-sjablonen
+      // kan een relatief pad rechtstreeks, want die renderen altijd op het
+      // eigen domein van dit platform. website_url: optionele link voor de
+      // "Bezoek website"-knop op de offerte — zonder ingevulde URL verdwijnt
+      // die knop gewoon (zie offerte-template.js).
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS logo_url TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS logo_url_email TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS website_url TEXT`,
+      sql`
+        UPDATE bedrijven SET logo_url = '/assets/logo-offerte.png'
+        WHERE slug = 'rjbouwgroep' AND logo_url IS NULL
+      `,
+      sql`
+        UPDATE bedrijven SET logo_url_email = '/assets/logo-web.png'
+        WHERE slug = 'rjbouwgroep' AND logo_url_email IS NULL
+      `,
+      sql`
+        UPDATE bedrijven SET website_url = 'https://www.rjbouwgroep.nl'
+        WHERE slug = 'rjbouwgroep' AND website_url IS NULL
       `
     ]);
   }

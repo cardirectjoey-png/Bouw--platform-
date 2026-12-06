@@ -13,7 +13,8 @@
 
 const Anthropic = require('@anthropic-ai/sdk');
 
-const SYSTEM_PROMPT = `Je schrijft voor RJ Bouwgroep (bouwbedrijf) een nette, zakelijke omschrijving van verricht meerwerk voor op een factuur, op basis van losse aantekeningen van een medewerker (vaak steekwoorden, soms met een bedrag per onderdeel erbij).
+function systemPrompt(bedrijfsnaam) {
+  return `Je schrijft voor ${bedrijfsnaam} (bouwbedrijf) een nette, zakelijke omschrijving van verricht meerwerk voor op een factuur, op basis van losse aantekeningen van een medewerker (vaak steekwoorden, soms met een bedrag per onderdeel erbij).
 
 Zet de aantekeningen om in een duidelijk leesbare omschrijving: een korte inleidende zin over het meerwerk in het geheel, gevolgd door de afzonderlijke onderdelen.
 
@@ -24,6 +25,7 @@ Staan er in de aantekeningen WÉL bedragen per onderdeel (prijs, aantal × stuks
 Vermeld in beide gevallen GEEN totaalbedrag/eindsom in de omschrijving zelf — dat staat al apart en leidend op de factuur.
 
 Verzin geen werkzaamheden of onderdelen die niet in de aantekeningen staan. Schrijf in zakelijk, helder Nederlands (geen spreektaal, geen "ik/we", gebruik "wij"/"de aannemer"/lijdende vorm). Gebruik uitsluitend <p>, <ul><li>, <table>/<tr>/<th>/<td> en <strong> — geen andere tags, geen inline styles, geen klassen.`;
+}
 
 const TOOL = {
   name: 'meerwerk_omschrijving',
@@ -40,7 +42,7 @@ const TOOL = {
   }
 };
 
-async function genereerMeerwerkOmschrijving({ ruweTekst, feedback }) {
+async function genereerMeerwerkOmschrijving({ ruweTekst, feedback, bedrijfsnaam }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     const err = new Error('ANTHROPIC_API_KEY niet geconfigureerd');
@@ -57,7 +59,7 @@ async function genereerMeerwerkOmschrijving({ ruweTekst, feedback }) {
   const stream = client.messages.stream({
     model: 'claude-sonnet-5',
     max_tokens: 2000,
-    system: SYSTEM_PROMPT,
+    system: systemPrompt(bedrijfsnaam || 'RJ Bouwgroep'),
     tools: [TOOL],
     tool_choice: { type: 'tool', name: TOOL.name },
     messages: [{ role: 'user', content: userContent }]
