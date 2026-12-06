@@ -8,10 +8,30 @@
 // "RJ Bouwgroep <info@rjbouwgroep.nl>". Zonder die opmaak (of met een
 // underscore i.p.v. spatie) wordt de afzendernaam niet correct getoond.
 
+// Reply-To-truc (branding per bedrijf, fase 2): zolang een bedrijf geen
+// eigen geverifieerd verzenddomein heeft (zie het overlegdocument — dat
+// vraagt SPF/DKIM-DNS-records en is een latere, optionele stap), blijft de
+// e-mail technisch verstuurd vanaf het platform's eigen vaste, al
+// geverifieerde adres (RESEND_FROM). Wat WEL meteen kan, zonder enige
+// DNS-actie: de weergavenaam op de bedrijfsnaam zetten (zodat de
+// e-mailclient van de klant "Bedrijfsnaam" toont i.p.v. "RJ Bouwgroep") en
+// een Reply-To instellen op het eigen contact_email van het bedrijf (zodat
+// een antwoord van de klant rechtstreeks bij het juiste bedrijf
+// binnenkomt, niet bij het platform). Geeft het vaste RESEND_FROM-adres
+// terug als fromName ontbreekt, of als RESEND_FROM niet de verwachte
+// "Naam <adres>"-vorm heeft — dan verandert er dus niets.
+function naarAfzender(fromName) {
+  const from = process.env.RESEND_FROM;
+  if (!fromName) return from;
+  const match = /<([^>]+)>/.exec(from || '');
+  return match ? `${fromName} <${match[1]}>` : from;
+}
+
 // attachments (optioneel): [{ filename, content }], met content als
 // base64-tekst (bv. een PDF-buffer via buffer.toString('base64')) — exact
-// het formaat dat de Resend-API verwacht.
-async function sendEmail({ to, subject, html, attachments }) {
+// het formaat dat de Resend-API verwacht. fromName/replyTo (optioneel): zie
+// naarAfzender hierboven — van het bedrijf dat deze mail verstuurt.
+async function sendEmail({ to, subject, html, attachments, fromName, replyTo }) {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM;
 
@@ -26,7 +46,14 @@ async function sendEmail({ to, subject, html, attachments }) {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({ from, to, subject, html, ...(attachments && attachments.length ? { attachments } : {}) })
+    body: JSON.stringify({
+      from: naarAfzender(fromName),
+      to,
+      subject,
+      html,
+      ...(replyTo ? { reply_to: replyTo } : {}),
+      ...(attachments && attachments.length ? { attachments } : {})
+    })
   });
 
   if (!res.ok) {

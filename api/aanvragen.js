@@ -136,6 +136,8 @@ module.exports = async function handler(req, res) {
       await sendEmail({
         to: email,
         subject: `Bedankt voor uw aanvraag — ${bedrijf.naam}`,
+        fromName: bedrijf.naam,
+        replyTo: bedrijf.contact_email,
         html: layout({
           title: 'Bedankt voor uw aanvraag',
           bedrijfsnaam: bedrijf.naam,
