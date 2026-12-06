@@ -22,10 +22,12 @@
 // database, nooit in platte tekst; hetzelfde geldt voor de 2FA-code.
 
 const crypto = require('crypto');
+const { put, del } = require('@vercel/blob');
 const { sign, maakSessionToken, getCookie, klopt, requireSession } = require('./_lib/auth');
 const { sql, ensureSchema } = require('./_lib/db');
 const { sendEmail } = require('./_lib/email');
 const { esc, layout, resolveLogoUrl } = require('./_lib/email-templates');
+const { LETTERTYPE_OPTIES } = require('./_lib/huisstijl');
 
 const SESSION_DURATION_MS = 1000 * 60 * 60 * 12; // 12 uur geldig
 const TWEEDE_STAP_GELDIG_MS = 1000 * 60 * 10; // 10 minuten om de code in te vullen
@@ -68,7 +70,8 @@ function toBedrijfRecord(row) {
 
 async function vindBedrijf(slug) {
   const { rows } = await sql`
-    SELECT id, naam, slug, wachtwoord_hash, sessie_secret, contact_email, status, logo_url_email, website_url
+    SELECT id, naam, slug, wachtwoord_hash, sessie_secret, contact_email, status, logo_url_email, website_url,
+      accent_kleur, lettertype
     FROM bedrijven WHERE slug = ${slug}
   `;
   return rows[0] || null;
@@ -135,6 +138,8 @@ async function stuurTweedeStapCode(req, res, bedrijf, ip) {
       contactEmail: bedrijf.contact_email,
       websiteUrl: bedrijf.website_url,
       logoUrl: resolveLogoUrl(bedrijf.logo_url_email, getBaseUrl(req)),
+      accentKleur: bedrijf.accent_kleur,
+      lettertype: bedrijf.lettertype,
       bodyHtml:
         '<p>Er is zojuist met het juiste wachtwoord ingelogd op het dashboard. Vul onderstaande code in om het inloggen af te ronden:</p>' +
         '<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:24px 0;">' + esc(code) + '</p>' +
@@ -338,6 +343,181 @@ async function handlePlatformBedrijfStatus(req, res, sessie, bedrijfId, nieuweSt
   }
 }
 
+// === Bedrijfsprofiel (self-service huisstijl, fase 0, stap 6) ===
+// In tegenstelling tot de Platform-tab hierboven (alleen de platformbeheerder,
+// over ANDERE bedrijven) is dit elk ingelogd bedrijf over zijn EIGEN profiel —
+// vandaar geen isPlatformbeheerder-check, alleen requireSession.
+
+async function handleBedrijfsprofielOphalen(req, res, sessie) {
+  try {
+    await ensureSchema();
+    const { rows } = await sql`
+      SELECT naam, slug, contact_email, website_url, accent_kleur, lettertype, logo_url, logo_url_email
+      FROM bedrijven WHERE id = ${sessie.bedrijfId}
+    `;
+    const bedrijf = rows[0];
+    if (!bedrijf) {
+      res.status(404).json({ error: 'Bedrijf niet gevonden' });
+      return;
+    }
+    res.status(200).json({
+      profiel: {
+        naam: bedrijf.naam,
+        slug: bedrijf.slug,
+        contactEmail: bedrijf.contact_email,
+        websiteUrl: bedrijf.website_url,
+        accentKleur: bedrijf.accent_kleur,
+        lettertype: bedrijf.lettertype,
+        logoUrl: bedrijf.logo_url,
+        logoUrlEmail: bedrijf.logo_url_email
+      },
+      lettertypeOpties: Object.entries(LETTERTYPE_OPTIES).map(([sleutel, optie]) => ({ sleutel, label: optie.label }))
+    });
+  } catch (err) {
+    console.error('Ophalen bedrijfsprofiel mislukt:', err);
+    res.status(502).json({ error: 'Ophalen mislukt', detail: String(err && err.message || err) });
+  }
+}
+
+// contactEmail is verplicht (al verplicht bij het aanmaken van een bedrijf,
+// zie handlePlatformNieuwBedrijf); websiteUrl/accentKleur/lettertype zijn
+// optioneel — een lege waarde wist het veld (terug naar de ingebouwde
+// standaard, zie email-templates.js/offerte-template.js/factuur-template.js).
+async function handleBedrijfsprofielUpdate(req, res, sessie, invoer) {
+  const contactEmail = typeof invoer.contactEmail === 'string' ? invoer.contactEmail.trim() : '';
+  const websiteUrl = typeof invoer.websiteUrl === 'string' ? invoer.websiteUrl.trim() : '';
+  const accentKleur = typeof invoer.accentKleur === 'string' ? invoer.accentKleur.trim() : '';
+  const lettertype = typeof invoer.lettertype === 'string' ? invoer.lettertype.trim() : '';
+
+  if (!contactEmail.includes('@')) {
+    res.status(400).json({ error: 'Vul een geldig contact-e-mailadres in.' });
+    return;
+  }
+  if (websiteUrl && !/^https?:\/\//i.test(websiteUrl)) {
+    res.status(400).json({ error: 'Website-URL moet beginnen met http:// of https://' });
+    return;
+  }
+  if (accentKleur && !/^#[0-9a-fA-F]{6}$/.test(accentKleur)) {
+    res.status(400).json({ error: 'Accentkleur moet een geldige hexcode zijn, bv. #c9a45c' });
+    return;
+  }
+  if (lettertype && !LETTERTYPE_OPTIES[lettertype]) {
+    res.status(400).json({ error: 'Onbekend lettertype' });
+    return;
+  }
+
+  try {
+    await ensureSchema();
+    const { rows } = await sql`
+      UPDATE bedrijven SET
+        contact_email = ${contactEmail},
+        website_url = ${websiteUrl || null},
+        accent_kleur = ${accentKleur || null},
+        lettertype = ${lettertype || null}
+      WHERE id = ${sessie.bedrijfId}
+      RETURNING contact_email, website_url, accent_kleur, lettertype
+    `;
+    const bedrijf = rows[0];
+    res.status(200).json({
+      ok: true,
+      profiel: {
+        contactEmail: bedrijf.contact_email,
+        websiteUrl: bedrijf.website_url,
+        accentKleur: bedrijf.accent_kleur,
+        lettertype: bedrijf.lettertype
+      }
+    });
+  } catch (err) {
+    console.error('Bijwerken bedrijfsprofiel mislukt:', err);
+    res.status(502).json({ error: 'Bijwerken mislukt', detail: String(err && err.message || err) });
+  }
+}
+
+// Een eigen geüploade blob staat altijd op het publieke Vercel Blob-domein;
+// RJ Bouwgroep's eigen (relatieve) /assets/-paden mogen nooit per ongeluk
+// als blob behandeld en "verwijderd" worden.
+function isEigenBlobUrl(url) {
+  return typeof url === 'string' && /^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\//i.test(url);
+}
+
+// Logo uploaden (variant 'pdf' → logo_url, variant 'email' → logo_url_email)
+// of verwijderen (geen data meegegeven). Max 2MB, zelfde data-URL-aanpak als
+// documenten.js. Slaat altijd op met access:'public' — in tegenstelling tot
+// de klant-/inkoopdocumenten (access:'private') moet een logo rechtstreeks
+// als <img src> bruikbaar zijn in e-mails aan derden en in de PDF-render.
+async function handleBedrijfsprofielLogo(req, res, sessie, invoer) {
+  if (invoer.variant !== 'pdf' && invoer.variant !== 'email') {
+    res.status(400).json({ error: 'variant moet "pdf" of "email" zijn' });
+    return;
+  }
+  const variant = invoer.variant;
+
+  try {
+    await ensureSchema();
+    const { rows } = await sql`SELECT logo_url, logo_url_email FROM bedrijven WHERE id = ${sessie.bedrijfId}`;
+    const huidige = rows[0];
+    if (!huidige) {
+      res.status(404).json({ error: 'Bedrijf niet gevonden' });
+      return;
+    }
+    const huidigeUrl = variant === 'email' ? huidige.logo_url_email : huidige.logo_url;
+
+    const base64data = typeof invoer.data === 'string' ? invoer.data : '';
+    if (!base64data) {
+      if (isEigenBlobUrl(huidigeUrl)) {
+        await del(huidigeUrl).catch((err) => console.error('Verwijderen logo-blob mislukt:', err));
+      }
+      if (variant === 'email') {
+        await sql`UPDATE bedrijven SET logo_url_email = NULL WHERE id = ${sessie.bedrijfId}`;
+      } else {
+        await sql`UPDATE bedrijven SET logo_url = NULL WHERE id = ${sessie.bedrijfId}`;
+      }
+      res.status(200).json({ ok: true, logoUrl: null });
+      return;
+    }
+
+    const commaIdx = base64data.indexOf(',');
+    const rawBase64 = base64data.slice(0, 30).includes(';base64') && commaIdx !== -1
+      ? base64data.slice(commaIdx + 1)
+      : base64data;
+
+    let buffer;
+    try {
+      buffer = Buffer.from(rawBase64, 'base64');
+    } catch (err) {
+      res.status(400).json({ error: 'Ongeldige bestandsdata' });
+      return;
+    }
+    if (buffer.length > 2 * 1024 * 1024) {
+      res.status(400).json({ error: 'Logo is te groot (max 2MB)' });
+      return;
+    }
+
+    const bestandsnaam = typeof invoer.bestandsnaam === 'string' && invoer.bestandsnaam.trim()
+      ? invoer.bestandsnaam.trim()
+      : 'logo.png';
+    const blob = await put(`bedrijfsprofiel/${sessie.bedrijfId}/${variant}-${Date.now()}-${bestandsnaam}`, buffer, {
+      access: 'public',
+      addRandomSuffix: true
+    });
+
+    if (variant === 'email') {
+      await sql`UPDATE bedrijven SET logo_url_email = ${blob.url} WHERE id = ${sessie.bedrijfId}`;
+    } else {
+      await sql`UPDATE bedrijven SET logo_url = ${blob.url} WHERE id = ${sessie.bedrijfId}`;
+    }
+
+    if (isEigenBlobUrl(huidigeUrl) && huidigeUrl !== blob.url) {
+      await del(huidigeUrl).catch((err) => console.error('Verwijderen oude logo-blob mislukt:', err));
+    }
+
+    res.status(200).json({ ok: true, logoUrl: blob.url });
+  } catch (err) {
+    console.error('Uploaden bedrijfsprofiel-logo mislukt:', err);
+    res.status(502).json({ error: 'Uploaden mislukt', detail: String(err && err.message || err) });
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.method === 'DELETE') {
     res.setHeader(
@@ -363,6 +543,11 @@ module.exports = async function handler(req, res) {
       return;
     }
 
+    if (req.query.profiel === '1') {
+      await handleBedrijfsprofielOphalen(req, res, sessie);
+      return;
+    }
+
     res.status(200).json({ naam: sessie.naam, slug: sessie.slug, isPlatformbeheerder: sessie.isPlatformbeheerder });
     return;
   }
@@ -372,6 +557,12 @@ module.exports = async function handler(req, res) {
     if (!sessie) return;
 
     const body = req.body || {};
+
+    if (body.profielUpdate && typeof body.profielUpdate === 'object') {
+      await handleBedrijfsprofielUpdate(req, res, sessie, body.profielUpdate);
+      return;
+    }
+
     const bedrijfId = parseInt(body.platformBedrijfId, 10);
     if (!bedrijfId) {
       res.status(400).json({ error: 'platformBedrijfId is verplicht' });
@@ -406,6 +597,15 @@ module.exports = async function handler(req, res) {
     const sessie = await requireSession(req, res);
     if (!sessie) return;
     await handlePlatformNieuwBedrijf(req, res, sessie, body.platformNieuwBedrijf);
+    return;
+  }
+
+  // Bedrijfsprofiel: eigen logo uploaden/verwijderen — ook dit vereist een
+  // sessie, en staat om dezelfde reden vóór de (sessieloze) inlogstappen.
+  if (body.profielLogo && typeof body.profielLogo === 'object') {
+    const sessie = await requireSession(req, res);
+    if (!sessie) return;
+    await handleBedrijfsprofielLogo(req, res, sessie, body.profielLogo);
     return;
   }
 

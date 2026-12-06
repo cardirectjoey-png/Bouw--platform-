@@ -38,7 +38,8 @@ async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
   try {
     const { rows } = await sql`
       SELECT f.*, o.offerte_nummer, k.klantnaam, k.adres, k.postcode, k.stad, k.project, k.factuurpartij, k.email,
-        b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url, b.logo_url_email, b.website_url
+        b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url, b.logo_url_email, b.website_url,
+        b.accent_kleur, b.lettertype
       FROM facturen f
       LEFT JOIN offertes o ON o.id = f.offerte_id
       JOIN klanten k ON k.id = f.klant_id
@@ -68,7 +69,9 @@ async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
       betaaldOp: fmtNL(f.betaald_op),
       isCreditfactuur: false,
       bedrijfsnaam: f.bedrijfsnaam,
-      logoUrl: f.logo_url
+      logoUrl: f.logo_url,
+      accentKleur: f.accent_kleur,
+      lettertype: f.lettertype
     });
 
     const pdfBuffer = await renderHtmlToPdf(factuurHtml, baseUrl);
@@ -83,6 +86,8 @@ async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
         contactEmail: f.bedrijf_contact_email,
         websiteUrl: f.website_url,
         logoUrl: resolveLogoUrl(f.logo_url_email, baseUrl),
+        accentKleur: f.accent_kleur,
+        lettertype: f.lettertype,
         bodyHtml:
           `<p>Beste ${esc(f.klantnaam || '')},</p>` +
           `<p>Bedankt voor uw betaling van <strong>${esc(factuurLabel)}</strong>, ter waarde van &euro; ${esc(formatEuro(f.bedrag_incl))} (incl. btw). Wij hebben deze in goede orde ontvangen.</p>` +

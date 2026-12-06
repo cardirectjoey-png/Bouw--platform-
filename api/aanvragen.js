@@ -84,7 +84,7 @@ module.exports = async function handler(req, res) {
     let bedrijf;
     try {
       const { rows } = await sql`
-        SELECT id, naam, contact_email, logo_url_email, website_url
+        SELECT id, naam, contact_email, logo_url_email, website_url, accent_kleur, lettertype
         FROM bedrijven WHERE slug = ${slug} AND status = 'actief'
       `;
       bedrijf = rows[0];
@@ -142,6 +142,8 @@ module.exports = async function handler(req, res) {
           contactEmail: bedrijf.contact_email,
           websiteUrl: bedrijf.website_url,
           logoUrl: resolveLogoUrl(bedrijf.logo_url_email, baseUrl),
+          accentKleur: bedrijf.accent_kleur,
+          lettertype: bedrijf.lettertype,
           bodyHtml:
             `<p>Beste ${esc(naam)},</p>` +
             `<p>Bedankt voor uw aanvraag bij ${esc(bedrijf.naam)}. Wij hebben deze in goede orde ontvangen en nemen binnen 1 werkdag contact met u op.</p>` +

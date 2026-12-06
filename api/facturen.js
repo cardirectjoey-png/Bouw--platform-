@@ -447,7 +447,8 @@ async function maakTermijnFactuur({ offerteId, percentage, omschrijving, factuur
 async function stuurFactuurMailIntern({ factuurId, baseUrl, customBericht, bedrijfId }) {
   const { rows } = await sql`
     SELECT f.id, f.factuur_nummer, f.token, f.bedrag_incl, f.credit_van_factuur_id, k.klantnaam, k.email,
-      b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url_email, b.website_url
+      b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url_email, b.website_url,
+      b.accent_kleur, b.lettertype
     FROM facturen f
     JOIN klanten k ON k.id = f.klant_id
     JOIN bedrijven b ON b.id = f.bedrijf_id
@@ -483,10 +484,12 @@ async function stuurFactuurMailIntern({ factuurId, baseUrl, customBericht, bedri
       contactEmail: factuur.bedrijf_contact_email,
       websiteUrl: factuur.website_url,
       logoUrl: resolveLogoUrl(factuur.logo_url_email, baseUrl),
+      accentKleur: factuur.accent_kleur,
+      lettertype: factuur.lettertype,
       bodyHtml:
         `<p>Beste ${esc(factuur.klantnaam || '')},</p>` +
         bodyTekstHtml +
-        button(isCredit ? 'Bekijk uw creditfactuur' : 'Bekijk en betaal uw factuur', link) +
+        button(isCredit ? 'Bekijk uw creditfactuur' : 'Bekijk en betaal uw factuur', link, factuur.accent_kleur) +
         `<p style="margin-top:26px;">Heeft u vragen? Neem gerust contact met ons op.</p>` +
         signature(factuur.bedrijfsnaam)
     })
@@ -605,7 +608,8 @@ async function handleCron(req, res) {
   try {
     const { rows: openFacturen } = await sql`
       SELECT f.id, f.factuur_nummer, f.token, f.bedrag_incl, f.vervaldatum, k.klantnaam, k.email,
-        b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url_email, b.website_url
+        b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url_email, b.website_url,
+        b.accent_kleur, b.lettertype
       FROM facturen f
       JOIN klanten k ON k.id = f.klant_id
       JOIN bedrijven b ON b.id = f.bedrijf_id
@@ -626,11 +630,13 @@ async function handleCron(req, res) {
             contactEmail: f.bedrijf_contact_email,
             websiteUrl: f.website_url,
             logoUrl: resolveLogoUrl(f.logo_url_email, baseUrl),
+            accentKleur: f.accent_kleur,
+            lettertype: f.lettertype,
             bodyHtml:
               `<p>Beste ${esc(f.klantnaam || '')},</p>` +
               `<p>Mogelijk is dit u ontschoten: <strong>${esc(factuurLabel)}</strong>, ter waarde van &euro; ${esc(formatEuro(f.bedrag_incl))}, hebben wij nog niet ontvangen.</p>` +
               `<p>Zou u het bedrag op korte termijn willen overmaken? Via onderstaande knop vindt u de factuur nogmaals terug.</p>` +
-              button('Bekijk en betaal uw factuur', link) +
+              button('Bekijk en betaal uw factuur', link, f.accent_kleur) +
               `<p style="margin-top:26px;">Heeft u de betaling al gedaan? Dan kunt u dit bericht als niet verzonden beschouwen.</p>` +
               signature(f.bedrijfsnaam)
           })
@@ -1208,7 +1214,9 @@ module.exports = async function handler(req, res) {
         magOnlineBetalen: false,
         werkzaamhedenHtml: formulierReferentieHtml + omschrijvingHtml,
         bedrijfsnaam: sessie.naam,
-        logoUrl: sessie.logoUrl
+        logoUrl: sessie.logoUrl,
+        accentKleur: sessie.accentKleur,
+        lettertype: sessie.lettertype
       });
 
       try {

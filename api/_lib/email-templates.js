@@ -12,6 +12,27 @@
 // die niet elke client even goed ondersteunt) blijft het resultaat overal
 // consistent.
 
+const { fontFamilyVoor, lightenHex } = require('./huisstijl');
+
+// Valt terug op exact de historische hardcoded goudkleur (en bijpassende
+// lichte glans-tint in de gradient) als een bedrijf nog geen eigen
+// accentkleur heeft ingesteld (RJ Bouwgroep incluis) — zie accent_kleur op
+// de bedrijven-tabel. Alleen bij een echt ingestelde, eigen accentkleur
+// wordt de glans-tint berekend, zodat die altijd bij de gekozen kleur past
+// (i.p.v. een losse gouden streep in bv. een blauwe balk).
+const ACCENT_KLEUR_STANDAARD = '#c9a45c';
+const ACCENT_KLEUR_GLANS_STANDAARD = '#e0bd77';
+
+function resolveAccentKleur(accentKleur) {
+  return /^#[0-9a-fA-F]{6}$/.test(accentKleur || '') ? accentKleur : ACCENT_KLEUR_STANDAARD;
+}
+
+function resolveAccentKleurGlans(accentKleur) {
+  return /^#[0-9a-fA-F]{6}$/.test(accentKleur || '')
+    ? lightenHex(accentKleur, 0.25)
+    : ACCENT_KLEUR_GLANS_STANDAARD;
+}
+
 function esc(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;')
@@ -27,14 +48,17 @@ function esc(s) {
 // regel. logoUrl ontbreekt vaak (nieuw bedrijf zonder eigen logo): dan komt
 // de bedrijfsnaam zelf, als tekst, in de kop te staan i.p.v. een
 // <img>-tag.
-function layout({ title, bodyHtml, logoUrl, bedrijfsnaam, contactEmail, websiteUrl }) {
+function layout({ title, bodyHtml, logoUrl, bedrijfsnaam, contactEmail, websiteUrl, accentKleur, lettertype }) {
   const naam = bedrijfsnaam || 'Bouw Platform';
+  const accent = resolveAccentKleur(accentKleur);
+  const accentGlans = resolveAccentKleurGlans(accentKleur);
+  const font = fontFamilyVoor(lettertype);
   const logoHtml = logoUrl
     ? `<img src="${esc(logoUrl)}" alt="${esc(naam)}" width="200" style="display:block;margin:0 auto;width:200px;max-width:70%;height:auto;">`
     : `<span style="display:block;color:#f3efe7;font-size:22px;font-weight:700;">${esc(naam)}</span>`;
   const footerParts = [esc(naam)];
   if (contactEmail) footerParts.push(esc(contactEmail));
-  if (websiteUrl) footerParts.push(`<a href="${esc(websiteUrl)}" style="color:#c9a45c;text-decoration:none;">${esc(websiteUrl.replace(/^https?:\/\//, ''))}</a>`);
+  if (websiteUrl) footerParts.push(`<a href="${esc(websiteUrl)}" style="color:${accent};text-decoration:none;">${esc(websiteUrl.replace(/^https?:\/\//, ''))}</a>`);
 
   return `<!doctype html>
 <html lang="nl">
@@ -48,13 +72,13 @@ function layout({ title, bodyHtml, logoUrl, bedrijfsnaam, contactEmail, websiteU
 <body style="margin:0;padding:0;background:#0b0f0d;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#0b0f0d" style="background:#0b0f0d;">
 <tr><td align="center" style="padding:32px 12px;">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" bgcolor="#161c19" style="width:560px;max-width:100%;background:#161c19;border:1px solid #262e29;border-radius:16px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" bgcolor="#161c19" style="width:560px;max-width:100%;background:#161c19;border:1px solid #262e29;border-radius:16px;overflow:hidden;font-family:${font};">
 
 <tr><td bgcolor="#161c19" style="background:#161c19;padding:34px 32px 26px;text-align:center;">
   ${logoHtml}
 </td></tr>
 
-<tr><td style="height:4px;line-height:4px;font-size:0;background:linear-gradient(90deg,#c9a45c,#e0bd77,#c9a45c);" bgcolor="#c9a45c">&nbsp;</td></tr>
+<tr><td style="height:4px;line-height:4px;font-size:0;background:linear-gradient(90deg,${accent},${accentGlans},${accent});" bgcolor="${accent}">&nbsp;</td></tr>
 
 <tr><td style="padding:32px 32px;color:#f3efe7;font-size:22px;line-height:1.7;">
 ${bodyHtml}
@@ -83,9 +107,10 @@ function paragraphsHtml(text) {
     .join('');
 }
 
-function button(text, url) {
+function button(text, url, accentKleur) {
+  const accent = resolveAccentKleur(accentKleur);
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:26px auto 8px;">
-  <tr><td bgcolor="#c9a45c" style="background:#c9a45c;border-radius:999px;">
+  <tr><td bgcolor="${accent}" style="background:${accent};border-radius:999px;">
     <a href="${esc(url)}" style="display:inline-block;padding:14px 32px;color:#161005;font-weight:700;font-size:20px;text-decoration:none;">${esc(text)}</a>
   </td></tr>
 </table>`;
