@@ -57,7 +57,9 @@ async function haalFactuurOp(token) {
   const { rows } = await sql`
     SELECT f.*, o.offerte_nummer, k.klantnaam, k.adres, k.postcode, k.stad, k.project, k.factuurpartij,
       orig.factuur_nummer AS credit_van_nummer, orig.datum_factuur AS credit_van_datum,
-      b.naam AS bedrijfsnaam, b.logo_url, b.accent_kleur, b.lettertype
+      b.naam AS bedrijfsnaam, b.logo_url, b.accent_kleur, b.lettertype, b.slug AS bedrijf_slug,
+      b.adres AS bedrijf_adres, b.postcode AS bedrijf_postcode, b.stad AS bedrijf_stad,
+      b.kvk_nummer, b.btw_nummer, b.iban
     FROM facturen f
     LEFT JOIN offertes o ON o.id = f.offerte_id
     JOIN klanten k ON k.id = f.klant_id
@@ -93,7 +95,15 @@ function bouwFactuurHtml(f) {
     bedrijfsnaam: f.bedrijfsnaam,
     logoUrl: f.logo_url,
     accentKleur: f.accent_kleur,
-    lettertype: f.lettertype
+    lettertype: f.lettertype,
+    opdrachtnemer: f.bedrijf_slug !== 'rjbouwgroep' ? {
+      naam: f.bedrijfsnaam,
+      adres: f.bedrijf_adres || '',
+      postcodePlaats: [f.bedrijf_postcode, f.bedrijf_stad].filter(Boolean).join(' '),
+      kvk: f.kvk_nummer || '',
+      btwNummer: f.btw_nummer || '',
+      iban: f.iban || ''
+    } : undefined
   });
 }
 

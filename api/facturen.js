@@ -1220,7 +1220,15 @@ module.exports = async function handler(req, res) {
         bedrijfsnaam: sessie.naam,
         logoUrl: sessie.logoUrl,
         accentKleur: sessie.accentKleur,
-        lettertype: sessie.lettertype
+        lettertype: sessie.lettertype,
+        opdrachtnemer: sessie.slug !== 'rjbouwgroep' ? {
+          naam: sessie.naam,
+          adres: sessie.adres || '',
+          postcodePlaats: [sessie.postcode, sessie.stad].filter(Boolean).join(' '),
+          kvk: sessie.kvkNummer || '',
+          btwNummer: sessie.btwNummer || '',
+          iban: sessie.iban || ''
+        } : undefined
       });
 
       try {

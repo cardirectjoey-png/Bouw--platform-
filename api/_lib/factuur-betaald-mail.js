@@ -39,7 +39,9 @@ async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
     const { rows } = await sql`
       SELECT f.*, o.offerte_nummer, k.klantnaam, k.adres, k.postcode, k.stad, k.project, k.factuurpartij, k.email,
         b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url, b.logo_url_email, b.website_url,
-        b.accent_kleur, b.lettertype
+        b.accent_kleur, b.lettertype, b.slug AS bedrijf_slug,
+        b.adres AS bedrijf_adres, b.postcode AS bedrijf_postcode, b.stad AS bedrijf_stad,
+        b.kvk_nummer, b.btw_nummer, b.iban
       FROM facturen f
       LEFT JOIN offertes o ON o.id = f.offerte_id
       JOIN klanten k ON k.id = f.klant_id
@@ -71,7 +73,15 @@ async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
       bedrijfsnaam: f.bedrijfsnaam,
       logoUrl: f.logo_url,
       accentKleur: f.accent_kleur,
-      lettertype: f.lettertype
+      lettertype: f.lettertype,
+      opdrachtnemer: f.bedrijf_slug !== 'rjbouwgroep' ? {
+        naam: f.bedrijfsnaam,
+        adres: f.bedrijf_adres || '',
+        postcodePlaats: [f.bedrijf_postcode, f.bedrijf_stad].filter(Boolean).join(' '),
+        kvk: f.kvk_nummer || '',
+        btwNummer: f.btw_nummer || '',
+        iban: f.iban || ''
+      } : undefined
     });
 
     const pdfBuffer = await renderHtmlToPdf(factuurHtml, baseUrl);

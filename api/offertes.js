@@ -615,7 +615,14 @@ module.exports = async function handler(req, res) {
       logoUrl: sessie.logoUrl,
       websiteUrl: sessie.websiteUrl,
       accentKleur: sessie.accentKleur,
-      lettertype: sessie.lettertype
+      lettertype: sessie.lettertype,
+      isRjBouwgroep: sessie.slug === 'rjbouwgroep',
+      bedrijfAdres: sessie.adres,
+      bedrijfPostcodePlaats: [sessie.postcode, sessie.stad].filter(Boolean).join(' '),
+      bedrijfKvk: sessie.kvkNummer,
+      bedrijfBtw: sessie.btwNummer,
+      contactEmail: sessie.contactEmail,
+      voorwaardenHtml: sessie.voorwaardenHtml
     });
 
     const bedragLabel = samengevoegdePrijsregels.length
@@ -759,7 +766,14 @@ module.exports = async function handler(req, res) {
       logoUrl: sessie.logoUrl,
       websiteUrl: sessie.websiteUrl,
       accentKleur: sessie.accentKleur,
-      lettertype: sessie.lettertype
+      lettertype: sessie.lettertype,
+      isRjBouwgroep: sessie.slug === 'rjbouwgroep',
+      bedrijfAdres: sessie.adres,
+      bedrijfPostcodePlaats: [sessie.postcode, sessie.stad].filter(Boolean).join(' '),
+      bedrijfKvk: sessie.kvkNummer,
+      bedrijfBtw: sessie.btwNummer,
+      contactEmail: sessie.contactEmail,
+      voorwaardenHtml: sessie.voorwaardenHtml
     });
 
     try {
@@ -1467,7 +1481,14 @@ module.exports = async function handler(req, res) {
         logoUrl: sessie.logoUrl,
         websiteUrl: sessie.websiteUrl,
         accentKleur: sessie.accentKleur,
-        lettertype: sessie.lettertype
+        lettertype: sessie.lettertype,
+        isRjBouwgroep: sessie.slug === 'rjbouwgroep',
+        bedrijfAdres: sessie.adres,
+        bedrijfPostcodePlaats: [sessie.postcode, sessie.stad].filter(Boolean).join(' '),
+        bedrijfKvk: sessie.kvkNummer,
+        bedrijfBtw: sessie.btwNummer,
+        contactEmail: sessie.contactEmail,
+        voorwaardenHtml: sessie.voorwaardenHtml
       });
 
       bedragLabel = prijsregels.length
@@ -1629,7 +1650,14 @@ module.exports = async function handler(req, res) {
         logoUrl: sessie.logoUrl,
         websiteUrl: sessie.websiteUrl,
         accentKleur: sessie.accentKleur,
-        lettertype: sessie.lettertype
+        lettertype: sessie.lettertype,
+        isRjBouwgroep: sessie.slug === 'rjbouwgroep',
+        bedrijfAdres: sessie.adres,
+        bedrijfPostcodePlaats: [sessie.postcode, sessie.stad].filter(Boolean).join(' '),
+        bedrijfKvk: sessie.kvkNummer,
+        bedrijfBtw: sessie.btwNummer,
+        contactEmail: sessie.contactEmail,
+        voorwaardenHtml: sessie.voorwaardenHtml
       });
 
       bedragLabel = eindePrijsregels.length

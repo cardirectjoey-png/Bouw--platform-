@@ -713,7 +713,36 @@ function ensureSchema() {
       // fontFamilyVoor) — dus geen enkele visuele wijziging voor een bedrijf
       // dat dit nog niet heeft ingesteld, RJ Bouwgroep incluis.
       sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS accent_kleur TEXT`,
-      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS lettertype TEXT`
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS lettertype TEXT`,
+
+      // === Opdrachtnemer-gegevens per bedrijf (SaaS-platform, fase 0, stap 7) ===
+      // adres/postcode/stad/kvk_nummer/btw_nummer/iban: het eigen bedrijf
+      // zoals dat op offertes/facturen moet staan (het "Opdrachtnemer"-blok).
+      // RJ Bouwgroep blijft NULL: dat bedrijf heeft een eigen, afwijkend
+      // "twee eenmanszaken"-systeem (Rola Timmerwerken/JL Allround
+      // Timmerwerken, zie factuurpartij/BEDRIJVEN in factuur-template.js)
+      // dat hier bewust niet in past — de aanroepende code gebruikt deze
+      // kolommen alleen voor een bedrijf met slug != 'rjbouwgroep' en valt
+      // anders terug op het bestaande, hardcoded RJ-sjabloon.
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS adres TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS postcode TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS stad TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS kvk_nummer TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS btw_nummer TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS iban TEXT`,
+
+      // === Algemene voorwaarden per bedrijf (SaaS-platform, fase 0, stap 8) ===
+      // voorwaarden_html: de live, goedgekeurde versie die in de offerte-PDF
+      // verschijnt. voorwaarden_concept_html: een door AI omgezette versie
+      // die nog op goedkeuring wacht (nooit automatisch gepubliceerd, zie
+      // _lib/voorwaarden-ai.js en de profielVoorwaardenActie-route in
+      // auth.js). voorwaarden_bestand_url: het originele geüploade bestand,
+      // altijd bewaard als terugval, ook na publicatie van de HTML-versie.
+      // Alle drie NULL voor RJ Bouwgroep: die behoudt de bestaande, volledig
+      // hardcoded voorwaardentekst in offerte-template.js.
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS voorwaarden_html TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS voorwaarden_concept_html TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS voorwaarden_bestand_url TEXT`
     ]);
   }
   return schemaReady;
