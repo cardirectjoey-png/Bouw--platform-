@@ -613,7 +613,9 @@ module.exports = async function handler(req, res) {
       werkzaamhedenHtml: inhoud.werkzaamhedenHtml,
       bedrijfsnaam: sessie.naam,
       logoUrl: sessie.logoUrl,
-      websiteUrl: sessie.websiteUrl
+      websiteUrl: sessie.websiteUrl,
+      accentKleur: sessie.accentKleur,
+      lettertype: sessie.lettertype
     });
 
     const bedragLabel = samengevoegdePrijsregels.length
@@ -755,7 +757,9 @@ module.exports = async function handler(req, res) {
       werkzaamhedenHtml: inhoud.werkzaamhedenHtml,
       bedrijfsnaam: sessie.naam,
       logoUrl: sessie.logoUrl,
-      websiteUrl: sessie.websiteUrl
+      websiteUrl: sessie.websiteUrl,
+      accentKleur: sessie.accentKleur,
+      lettertype: sessie.lettertype
     });
 
     try {
@@ -1043,10 +1047,12 @@ module.exports = async function handler(req, res) {
           contactEmail: sessie.contactEmail,
           websiteUrl: sessie.websiteUrl,
           logoUrl: resolveLogoUrl(sessie.logoUrlEmail, baseUrl),
+          accentKleur: sessie.accentKleur,
+          lettertype: sessie.lettertype,
           bodyHtml:
             `<p>${begroeting}</p>` +
             `<p>Hierbij ontvangt u ${escHtmlMail(planningLabel)}${escHtmlMail(offerteLabel)} van ${escHtmlMail(sessie.naam)}. Via onderstaande knop kunt u het rooster bekijken.</p>` +
-            button('Bekijk de planning', link) +
+            button('Bekijk de planning', link, sessie.accentKleur) +
             `<p style="margin-top:26px;">Heeft u vragen? Neem gerust contact met ons op.</p>` +
             signature(sessie.naam)
         })
@@ -1361,11 +1367,13 @@ module.exports = async function handler(req, res) {
           contactEmail: sessie.contactEmail,
           websiteUrl: sessie.websiteUrl,
           logoUrl: resolveLogoUrl(sessie.logoUrlEmail, baseUrl),
+          accentKleur: sessie.accentKleur,
+          lettertype: sessie.lettertype,
           bodyHtml:
             `<p>${begroeting}</p>` +
             `<p>Hierbij ontvangt u de ${escHtmlMail(soortLabel.toLowerCase())} "${escHtmlMail(r.titel)}"${escHtmlMail(offerteLabel)}${filterLabelHtml} van ${escHtmlMail(sessie.naam)}.</p>` +
             regelsHtml +
-            button('Printen', printLink) +
+            button('Printen', printLink, sessie.accentKleur) +
             `<p style="margin-top:26px;">Heeft u vragen? Neem gerust contact met ons op.</p>` +
             signature(sessie.naam)
         })
@@ -1453,7 +1461,9 @@ module.exports = async function handler(req, res) {
         werkzaamhedenHtml: inhoud.werkzaamhedenHtml,
         bedrijfsnaam: sessie.naam,
         logoUrl: sessie.logoUrl,
-        websiteUrl: sessie.websiteUrl
+        websiteUrl: sessie.websiteUrl,
+        accentKleur: sessie.accentKleur,
+        lettertype: sessie.lettertype
       });
 
       bedragLabel = prijsregels.length
@@ -1613,7 +1623,9 @@ module.exports = async function handler(req, res) {
         werkzaamhedenHtml,
         bedrijfsnaam: sessie.naam,
         logoUrl: sessie.logoUrl,
-        websiteUrl: sessie.websiteUrl
+        websiteUrl: sessie.websiteUrl,
+        accentKleur: sessie.accentKleur,
+        lettertype: sessie.lettertype
       });
 
       bedragLabel = eindePrijsregels.length

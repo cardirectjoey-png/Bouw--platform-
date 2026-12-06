@@ -70,10 +70,12 @@ module.exports = async function handler(req, res) {
         contactEmail: sessie.contactEmail,
         websiteUrl: sessie.websiteUrl,
         logoUrl: resolveLogoUrl(sessie.logoUrlEmail, baseUrl),
+        accentKleur: sessie.accentKleur,
+        lettertype: sessie.lettertype,
         bodyHtml:
           `<p>Beste ${esc(offerte.klantnaam || '')},</p>` +
           `<p>Bedankt voor uw aanvraag. Hierbij ontvangt u <strong>${esc(offerteLabel)}</strong> van ${esc(sessie.naam)}. Via onderstaande knop kunt u de offerte bekijken; gaat u akkoord, dan kunt u dit gelijk op die pagina bevestigen.</p>` +
-          button('Bekijk uw offerte', link) +
+          button('Bekijk uw offerte', link, sessie.accentKleur) +
           `<p style="margin-top:26px;">Heeft u vragen? Neem gerust contact met ons op.</p>` +
           signature(sessie.naam)
       })

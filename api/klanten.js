@@ -324,10 +324,12 @@ module.exports = async function handler(req, res) {
           contactEmail: sessie.contactEmail,
           websiteUrl: sessie.websiteUrl,
           logoUrl: resolveLogoUrl(sessie.logoUrlEmail, baseUrl),
+          accentKleur: sessie.accentKleur,
+          lettertype: sessie.lettertype,
           bodyHtml:
             `<p>Beste ${escMail(klant.klantnaam || '')},</p>` +
             `<p>Via de onderstaande link kunt u op elk moment het overzicht van het meer-/minderwerk bij uw project inzien, met de bedragen en het actuele totaal. Heeft u een vraag of suggestie, dan kunt u die direct op die pagina achterlaten.</p>` +
-            button('Bekijk meer-/minderwerk', link) +
+            button('Bekijk meer-/minderwerk', link, sessie.accentKleur) +
             signature(sessie.naam)
         })
       });

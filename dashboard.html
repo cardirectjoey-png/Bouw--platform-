@@ -915,6 +915,10 @@
       <button type="button" id="verstuurdMenuBtn" class="more-menu-item">Verstuurde facturen</button>
       <button type="button" id="boekhoudingMenuBtn" class="more-menu-item">Boekhouding<span class="tab-badge" id="badgeBoekhouding" style="display:none;"></span></button>
       <button type="button" id="archiefMenuBtn" class="more-menu-item">Archief</button>
+      <!-- Zichtbaar voor elk ingelogd bedrijf (in tegenstelling tot Platform
+           hieronder, dat alleen het platformbeheerder-account ziet) — elk
+           bedrijf stelt hier zijn EIGEN logo/huisstijl/contactgegevens in. -->
+      <button type="button" id="bedrijfsprofielMenuBtn" class="more-menu-item">Bedrijfsprofiel</button>
       <!-- Alleen zichtbaar voor het platformbeheerder-account (RJ Bouwgroep
            zelf) — zie de whoami-check bij het opstarten. Voor elk ander
            aangesloten bedrijf blijft dit verborgen, precies zoals
@@ -1172,6 +1176,76 @@
     </form>
 
     <div id="platformContent"><div class="state">Bezig met laden&hellip;</div></div>
+  </section>
+
+  <!-- Bedrijfsprofiel: eigen logo, huisstijl en contactgegevens — in
+       tegenstelling tot Platform hierboven (alleen het platformbeheerder-
+       account, over ANDERE bedrijven) ziet elk ingelogd bedrijf dit over
+       zijn EIGEN gegevens, vandaar geen verborgen menu-item. -->
+  <section class="tab-panel" id="tab-bedrijfsprofiel" style="display:none;">
+    <button type="button" class="back-bar" id="terugVanuitBedrijfsprofielBtn" style="margin-bottom:12px;">&#8249; Terug naar dashboard</button>
+
+    <h3>Bedrijfsprofiel</h3>
+    <p class="klant-address" style="margin:0 0 16px;">Logo, huisstijl en contactgegevens die worden gebruikt in uw offertes, facturen en e-mails.</p>
+
+    <div id="bedrijfsprofielState" class="state">Bezig met laden&hellip;</div>
+
+    <form class="klant-form" id="bedrijfsprofielForm" style="display:none;">
+      <h4 style="margin:0 0 10px;">Logo</h4>
+      <div class="klant-form-row">
+        <div>
+          <label>Logo voor offertes &amp; facturen (lichte achtergrond)</label>
+          <div id="bpLogoPdfPreview" style="display:flex;align-items:center;justify-content:center;min-height:70px;background:#fff;border:1px solid var(--line,#e6e8ee);border-radius:10px;padding:10px;margin:0 0 8px;color:#111827;font-weight:700;"></div>
+          <input type="file" id="bpLogoPdfInput" accept="image/png,image/jpeg,image/svg+xml" style="display:none;">
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="bpLogoPdfKiesBtn">Logo kiezen</button>
+            <button type="button" id="bpLogoPdfVerwijderBtn" style="display:none;">Verwijderen</button>
+          </div>
+        </div>
+        <div>
+          <label>Logo voor e-mails (donkere achtergrond — bij voorkeur transparant)</label>
+          <div id="bpLogoEmailPreview" style="display:flex;align-items:center;justify-content:center;min-height:70px;background:#161c19;border:1px solid var(--line,#e6e8ee);border-radius:10px;padding:10px;margin:0 0 8px;color:#f3efe7;font-weight:700;"></div>
+          <input type="file" id="bpLogoEmailInput" accept="image/png,image/jpeg,image/svg+xml" style="display:none;">
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="bpLogoEmailKiesBtn">Logo kiezen</button>
+            <button type="button" id="bpLogoEmailVerwijderBtn" style="display:none;">Verwijderen</button>
+          </div>
+        </div>
+      </div>
+      <p class="save-state" id="bpLogoState" style="min-height:1.2em;"></p>
+
+      <h4 style="margin:18px 0 10px;">Huisstijl</h4>
+      <div class="klant-form-row">
+        <div>
+          <label for="bp-accentkleur">Accentkleur</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="color" id="bp-accentkleur-picker" value="#c9a45c" style="width:44px;height:38px;padding:2px;">
+            <input type="text" id="bp-accentkleur" placeholder="#c9a45c" maxlength="7" style="max-width:130px;">
+          </div>
+        </div>
+        <div>
+          <label for="bp-lettertype">Lettertype</label>
+          <select id="bp-lettertype"></select>
+        </div>
+      </div>
+
+      <h4 style="margin:18px 0 10px;">Contact &amp; website</h4>
+      <div class="klant-form-row">
+        <div>
+          <label for="bp-contact-email">Contact-e-mailadres *</label>
+          <input type="email" id="bp-contact-email" required>
+        </div>
+        <div>
+          <label for="bp-website">Website</label>
+          <input type="url" id="bp-website" placeholder="https://www.uwbedrijf.nl">
+        </div>
+      </div>
+
+      <p class="form-error" id="bedrijfsprofielFormError">Er ging iets mis. Probeer het opnieuw.</p>
+      <div class="klant-form-actions">
+        <button type="submit" id="saveBedrijfsprofielBtn">Opslaan</button>
+      </div>
+    </form>
   </section>
 </main>
 
@@ -1573,6 +1647,7 @@
     document.getElementById('tab-verstuurde-facturen').style.display = tab === 'verstuurde-facturen' ? '' : 'none';
     document.getElementById('tab-cijfers').style.display = tab === 'cijfers' ? '' : 'none';
     document.getElementById('tab-platform').style.display = tab === 'platform' ? '' : 'none';
+    document.getElementById('tab-bedrijfsprofiel').style.display = tab === 'bedrijfsprofiel' ? '' : 'none';
     document.getElementById('tabBtnAanvragen').classList.toggle('active', tab === 'aanvragen');
     document.getElementById('tabBtnKlanten').classList.toggle('active', tab === 'klanten');
     document.getElementById('tabBtnOffertes').classList.toggle('active', tab === 'offertes');
@@ -7629,12 +7704,18 @@
     switchTab('platform');
     loadPlatformBedrijven();
   });
+  document.getElementById('bedrijfsprofielMenuBtn').addEventListener('click', function () {
+    document.getElementById('moreMenu').style.display = 'none';
+    switchTab('bedrijfsprofiel');
+    loadBedrijfsprofiel();
+  });
   // De ⋯-schermen keren terug naar het tabblad waar je vandaan kwam.
   function terugNaarLaatsteTabblad() { switchTab(startTabblad()); }
   document.getElementById('terugVanuitArchiefBtn').addEventListener('click', terugNaarLaatsteTabblad);
   document.getElementById('terugVanuitCijfersBtn').addEventListener('click', terugNaarLaatsteTabblad);
   document.getElementById('terugVanuitBoekhoudingBtn').addEventListener('click', terugNaarLaatsteTabblad);
   document.getElementById('terugVanuitPlatformBtn').addEventListener('click', terugNaarLaatsteTabblad);
+  document.getElementById('terugVanuitBedrijfsprofielBtn').addEventListener('click', terugNaarLaatsteTabblad);
 
   /* ---------- Facturen (overzicht over alle klanten) ---------- */
   function fmtDateOnly(datumStr) {
@@ -11215,6 +11296,194 @@
       .finally(function () {
         saveBtn.disabled = false;
         saveBtn.textContent = 'Bedrijf aanmaken';
+      });
+  });
+
+  /* ---------- Bedrijfsprofiel (eigen logo/huisstijl/contact, elk bedrijf) ----------
+     In tegenstelling tot Platform hierboven (alleen platformbeheerder, over
+     andere bedrijven) is dit elk ingelogd bedrijf over zijn eigen gegevens. */
+  var bedrijfsprofielGeladen = false;
+  var bpHuidigeLogoUrls = { pdf: null, email: null };
+  var bpHuidigeNaam = '';
+
+  function bpLogoPreviewHtml(url, naam) {
+    return url
+      ? '<img src="' + esc(url) + '" alt="' + esc(naam) + ' logo" style="max-height:60px;max-width:100%;object-fit:contain;">'
+      : esc(naam || 'Geen logo');
+  }
+
+  function loadBedrijfsprofiel() {
+    var stateEl = document.getElementById('bedrijfsprofielState');
+    var form = document.getElementById('bedrijfsprofielForm');
+    stateEl.textContent = 'Bezig met laden…';
+    stateEl.style.display = '';
+    form.style.display = 'none';
+
+    fetch('/api/auth?profiel=1')
+      .then(function (res) {
+        if (res.status === 401) { redirectToLogin(); return null; }
+        return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+      })
+      .then(function (result) {
+        if (!result) return;
+        if (!result.ok) throw new Error((result.data && (result.data.detail || result.data.error)) || 'fout');
+        var p = result.data.profiel;
+
+        if (!bedrijfsprofielGeladen) {
+          var select = document.getElementById('bp-lettertype');
+          select.innerHTML = (result.data.lettertypeOpties || []).map(function (o) {
+            return '<option value="' + esc(o.sleutel) + '">' + esc(o.label) + '</option>';
+          }).join('');
+          bedrijfsprofielGeladen = true;
+        }
+
+        bpHuidigeLogoUrls = { pdf: p.logoUrl || null, email: p.logoUrlEmail || null };
+        bpHuidigeNaam = p.naam || '';
+        document.getElementById('bpLogoPdfPreview').innerHTML = bpLogoPreviewHtml(p.logoUrl, p.naam);
+        document.getElementById('bpLogoPdfVerwijderBtn').style.display = p.logoUrl ? '' : 'none';
+        document.getElementById('bpLogoEmailPreview').innerHTML = bpLogoPreviewHtml(p.logoUrlEmail, p.naam);
+        document.getElementById('bpLogoEmailVerwijderBtn').style.display = p.logoUrlEmail ? '' : 'none';
+
+        var kleur = p.accentKleur || '#c9a45c';
+        document.getElementById('bp-accentkleur').value = kleur;
+        document.getElementById('bp-accentkleur-picker').value = kleur;
+        document.getElementById('bp-lettertype').value = p.lettertype || 'arial';
+        document.getElementById('bp-contact-email').value = p.contactEmail || '';
+        document.getElementById('bp-website').value = p.websiteUrl || '';
+
+        stateEl.style.display = 'none';
+        form.style.display = '';
+      })
+      .catch(function (err) {
+        stateEl.textContent = 'Laden mislukt: ' + err.message;
+      });
+  }
+
+  // Kleurkiezer en hex-tekstveld blijven met elkaar in de pas — welke van de
+  // twee de gebruiker ook aanpast.
+  document.getElementById('bp-accentkleur-picker').addEventListener('input', function () {
+    document.getElementById('bp-accentkleur').value = this.value;
+  });
+  document.getElementById('bp-accentkleur').addEventListener('input', function () {
+    if (/^#[0-9a-fA-F]{6}$/.test(this.value)) {
+      document.getElementById('bp-accentkleur-picker').value = this.value;
+    }
+  });
+
+  function bpUploadLogo(variant, file) {
+    var stateEl = document.getElementById('bpLogoState');
+    stateEl.textContent = 'Bezig met uploaden…';
+    stateEl.className = 'save-state saving';
+    var reader = new FileReader();
+    reader.onload = function () {
+      fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profielLogo: { variant: variant, data: reader.result, bestandsnaam: file.name } })
+      })
+        .then(function (res) {
+          if (res.status === 401) { redirectToLogin(); return null; }
+          return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+        })
+        .then(function (result) {
+          if (!result) return;
+          if (!result.ok) throw new Error((result.data && (result.data.detail || result.data.error)) || 'fout');
+          bpHuidigeLogoUrls[variant] = result.data.logoUrl;
+          var previewEl = document.getElementById(variant === 'email' ? 'bpLogoEmailPreview' : 'bpLogoPdfPreview');
+          previewEl.innerHTML = bpLogoPreviewHtml(result.data.logoUrl, bpHuidigeNaam);
+          document.getElementById(variant === 'email' ? 'bpLogoEmailVerwijderBtn' : 'bpLogoPdfVerwijderBtn').style.display = result.data.logoUrl ? '' : 'none';
+          stateEl.textContent = 'Logo opgeslagen.';
+          stateEl.className = 'save-state';
+        })
+        .catch(function (err) {
+          stateEl.textContent = 'Uploaden mislukt: ' + err.message;
+          stateEl.className = 'save-state error';
+        });
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function bpVerwijderLogo(variant) {
+    var stateEl = document.getElementById('bpLogoState');
+    stateEl.textContent = 'Bezig met verwijderen…';
+    stateEl.className = 'save-state saving';
+    fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profielLogo: { variant: variant } })
+    })
+      .then(function (res) {
+        if (res.status === 401) { redirectToLogin(); return null; }
+        return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+      })
+      .then(function (result) {
+        if (!result) return;
+        if (!result.ok) throw new Error((result.data && (result.data.detail || result.data.error)) || 'fout');
+        bpHuidigeLogoUrls[variant] = null;
+        document.getElementById(variant === 'email' ? 'bpLogoEmailPreview' : 'bpLogoPdfPreview').innerHTML = bpLogoPreviewHtml(null, bpHuidigeNaam);
+        document.getElementById(variant === 'email' ? 'bpLogoEmailVerwijderBtn' : 'bpLogoPdfVerwijderBtn').style.display = 'none';
+        stateEl.textContent = 'Logo verwijderd.';
+        stateEl.className = 'save-state';
+      })
+      .catch(function (err) {
+        stateEl.textContent = 'Verwijderen mislukt: ' + err.message;
+        stateEl.className = 'save-state error';
+      });
+  }
+
+  document.getElementById('bpLogoPdfKiesBtn').addEventListener('click', function () { document.getElementById('bpLogoPdfInput').click(); });
+  document.getElementById('bpLogoEmailKiesBtn').addEventListener('click', function () { document.getElementById('bpLogoEmailInput').click(); });
+  document.getElementById('bpLogoPdfInput').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    if (file) bpUploadLogo('pdf', file);
+    this.value = '';
+  });
+  document.getElementById('bpLogoEmailInput').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    if (file) bpUploadLogo('email', file);
+    this.value = '';
+  });
+  document.getElementById('bpLogoPdfVerwijderBtn').addEventListener('click', function () { bpVerwijderLogo('pdf'); });
+  document.getElementById('bpLogoEmailVerwijderBtn').addEventListener('click', function () { bpVerwijderLogo('email'); });
+
+  document.getElementById('bedrijfsprofielForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var errorEl = document.getElementById('bedrijfsprofielFormError');
+    errorEl.classList.remove('visible');
+    var saveBtn = document.getElementById('saveBedrijfsprofielBtn');
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Bezig…';
+
+    var payload = {
+      profielUpdate: {
+        contactEmail: document.getElementById('bp-contact-email').value,
+        websiteUrl: document.getElementById('bp-website').value,
+        accentKleur: document.getElementById('bp-accentkleur').value,
+        lettertype: document.getElementById('bp-lettertype').value
+      }
+    };
+
+    fetch('/api/auth', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+      .then(function (res) {
+        if (res.status === 401) { redirectToLogin(); return null; }
+        return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+      })
+      .then(function (result) {
+        if (!result) return;
+        if (!result.ok) throw new Error((result.data && (result.data.detail || result.data.error)) || 'fout');
+        showAlert('Bedrijfsprofiel opgeslagen.', 'success');
+      })
+      .catch(function (err) {
+        errorEl.textContent = err.message;
+        errorEl.classList.add('visible');
+      })
+      .finally(function () {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Opslaan';
       });
   });
 

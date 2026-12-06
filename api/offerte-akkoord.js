@@ -52,7 +52,7 @@ module.exports = async function handler(req, res) {
       SELECT o.id, o.klant_id, o.offerte_nummer, o.status, o.geaccepteerd_op,
              k.klantnaam, k.email, k.project,
              b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email,
-             b.logo_url_email, b.website_url
+             b.logo_url_email, b.website_url, b.accent_kleur, b.lettertype
       FROM offertes o
       JOIN klanten k ON k.id = o.klant_id
       JOIN bedrijven b ON b.id = o.bedrijf_id
@@ -94,6 +94,8 @@ module.exports = async function handler(req, res) {
           contactEmail: offerte.bedrijf_contact_email,
           websiteUrl: offerte.website_url,
           logoUrl: resolveLogoUrl(offerte.logo_url_email, baseUrl),
+          accentKleur: offerte.accent_kleur,
+          lettertype: offerte.lettertype,
           bodyHtml:
             `<p>Beste ${esc(offerte.klantnaam || '')},</p>` +
             `<p>Bedankt voor uw akkoord op <strong>${esc(offerteLabel)}</strong>. Wij hebben dit in goede orde ontvangen en nemen zo spoedig mogelijk contact met u op om de vervolgstappen te bespreken.</p>` +

@@ -39,12 +39,12 @@ De volledige offerte moet als één zelfstandig HTML-bestand worden opgeleverd.
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Offerte {{KLANTNAAM}} {{OFFERTENUMMER}}</title>
   <style>
-    :root{--ink:#172033;--muted:#5e6877;--line:#e6e8ee;--soft:#f6f7f9;--brand:#111827;--accent:#D4A017;--card:#ffffff;}
+    :root{--ink:#172033;--muted:#5e6877;--line:#e6e8ee;--soft:#f6f7f9;--brand:#111827;--accent:{{ACCENT_KLEUR}};--accent-licht:{{ACCENT_KLEUR_LICHT}};--card:#ffffff;}
     *{box-sizing:border-box}
-    body{margin:0;background:#e9ebef;color:var(--ink);font-family:Arial,Helvetica,sans-serif;line-height:1.5;font-size:14px;}
+    body{margin:0;background:#e9ebef;color:var(--ink);font-family:{{LETTERTYPE}};line-height:1.5;font-size:14px;}
     .page{max-width:980px;margin:32px auto;background:#fff;box-shadow:0 18px 50px rgba(17,24,39,.12);border-radius:18px;overflow:hidden;}
     .hero{background:linear-gradient(135deg,#111827 0%,#2a2f3a 60%,#3f3a2a 100%);color:#fff;padding:38px 44px 30px;position:relative;}
-    .hero:after{content:"";position:absolute;inset:auto 0 0 0;height:5px;background:linear-gradient(90deg,var(--accent),#f2d27a,var(--accent));}
+    .hero:after{content:"";position:absolute;inset:auto 0 0 0;height:5px;background:linear-gradient(90deg,var(--accent),var(--accent-licht),var(--accent));}
     .topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;}
     .logo{background:#fff;border-radius:16px;padding:12px;max-height:125px;object-fit:contain;box-shadow:0 10px 24px rgba(0,0,0,.18);width:560px;max-width:100%;}
     .doc-title{font-size:34px;font-weight:800;letter-spacing:.06em;margin:0 0 6px;text-transform:uppercase;}
@@ -331,6 +331,22 @@ function rolaPrintOffer(){
 </body></html>`;
 
 const { escHtml, formatEuro, berekenPrijsTotalen, bouwPrijsSectieHtml } = require('./prijs-helpers');
+const { fontFamilyVoor, lightenHex } = require('./huisstijl');
+
+// Exact de historische hardcoded waarden — zonder eigen accentkleur/
+// lettertype (RJ Bouwgroep incluis) verandert er niets aan de PDF.
+const ACCENT_KLEUR_STANDAARD = '#D4A017';
+const ACCENT_KLEUR_LICHT_STANDAARD = '#f2d27a';
+
+function resolveAccentKleur(accentKleur) {
+  return /^#[0-9a-fA-F]{6}$/.test(accentKleur || '') ? accentKleur : ACCENT_KLEUR_STANDAARD;
+}
+
+function resolveAccentKleurLicht(accentKleur) {
+  return /^#[0-9a-fA-F]{6}$/.test(accentKleur || '')
+    ? lightenHex(accentKleur, 0.25)
+    : ACCENT_KLEUR_LICHT_STANDAARD;
+}
 
 // Logo in de kop (lichte achtergrond, zie .logo in de CSS hierboven): een
 // <img> als het bedrijf een logo_url heeft ingesteld (zie bedrijven-tabel/
@@ -368,6 +384,9 @@ function fillOfferteTemplate(fields) {
     .replace(/{{BEDRIJFSNAAM}}/g, escHtml(fields.bedrijfsnaam || 'RJ Bouwgroep'))
     .replace(/{{LOGO_BLOCK}}/g, logoBlockHtml(fields.bedrijfsnaam || 'RJ Bouwgroep', fields.logoUrl))
     .replace('{{WEBSITE_BUTTON}}', websiteButtonHtml(fields.websiteUrl))
+    .replace(/{{ACCENT_KLEUR}}/g, resolveAccentKleur(fields.accentKleur))
+    .replace(/{{ACCENT_KLEUR_LICHT}}/g, resolveAccentKleurLicht(fields.accentKleur))
+    .replace(/{{LETTERTYPE}}/g, fontFamilyVoor(fields.lettertype))
     .replace('{{PRIJS_SECTIE_HTML}}', bouwPrijsSectieHtml(fields.prijsregels))
     .replace('{{INTRODUCTIE_HTML}}', fields.introductieHtml)
     .replace('{{WERKZAAMHEDEN_HTML}}', fields.werkzaamhedenHtml);

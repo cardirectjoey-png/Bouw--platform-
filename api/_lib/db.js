@@ -700,7 +700,20 @@ function ensureSchema() {
       sql`
         UPDATE bedrijven SET website_url = 'https://www.rjbouwgroep.nl'
         WHERE slug = 'rjbouwgroep' AND website_url IS NULL
-      `
+      `,
+
+      // === Huisstijl per bedrijf (SaaS-platform, fase 0, stap 6) ===
+      // accent_kleur: eigen accentkleur (hex, bv. "#c9a45c") voor knoppen/
+      // randen/highlights in e-mails en PDF's. lettertype: sleutel uit de
+      // vaste, websafe lijst in _lib/huisstijl.js (nooit een vrij font-
+      // family-veld — alleen fonts die garandeerd goed renderen in zowel
+      // e-mailclients als de Puppeteer-PDF-render). Allebei NULL toegestaan
+      // (geen backfill nodig): de aanroepende code valt dan terug op de
+      // bestaande, exacte hardcoded waarden (zie resolveAccentKleur/
+      // fontFamilyVoor) — dus geen enkele visuele wijziging voor een bedrijf
+      // dat dit nog niet heeft ingesteld, RJ Bouwgroep incluis.
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS accent_kleur TEXT`,
+      sql`ALTER TABLE bedrijven ADD COLUMN IF NOT EXISTS lettertype TEXT`
     ]);
   }
   return schemaReady;
