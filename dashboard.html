@@ -1241,11 +1241,65 @@
         </div>
       </div>
 
+      <h4 style="margin:18px 0 10px;">Opdrachtnemer-gegevens (voor op offertes &amp; facturen)</h4>
+      <div class="klant-form-row">
+        <div>
+          <label for="bp-adres">Straat en huisnummer</label>
+          <input type="text" id="bp-adres" placeholder="Voorbeeldstraat 1">
+        </div>
+        <div>
+          <label for="bp-postcode">Postcode</label>
+          <input type="text" id="bp-postcode" placeholder="1234 AB">
+        </div>
+        <div>
+          <label for="bp-stad">Plaats</label>
+          <input type="text" id="bp-stad" placeholder="Amsterdam">
+        </div>
+      </div>
+      <div class="klant-form-row">
+        <div>
+          <label for="bp-kvk">KvK-nummer</label>
+          <input type="text" id="bp-kvk" placeholder="12345678" maxlength="8">
+        </div>
+        <div>
+          <label for="bp-btw">Btw-nummer</label>
+          <input type="text" id="bp-btw" placeholder="NL123456789B01">
+        </div>
+        <div>
+          <label for="bp-iban">IBAN</label>
+          <input type="text" id="bp-iban" placeholder="NL00 BANK 0123 4567 89">
+        </div>
+      </div>
+
       <p class="form-error" id="bedrijfsprofielFormError">Er ging iets mis. Probeer het opnieuw.</p>
       <div class="klant-form-actions">
         <button type="submit" id="saveBedrijfsprofielBtn">Opslaan</button>
       </div>
     </form>
+
+    <!-- Algemene voorwaarden: los van het opslaan-formulier hierboven, want
+         dit heeft een eigen upload/goedkeur-stroom (nooit automatisch
+         gepubliceerd, zie auth.js profielVoorwaarden/profielVoorwaardenActie). -->
+    <div id="bedrijfsprofielVoorwaarden" style="display:none;margin-top:30px;padding-top:24px;border-top:1px solid var(--line,#e6e8ee);">
+      <h4 style="margin:0 0 6px;">Algemene voorwaarden</h4>
+      <p class="klant-address" style="margin:0 0 14px;">Upload uw eigen voorwaarden-PDF — AI zet ze om naar de offerte-pagina, maar u keurt het resultaat eerst zelf goed voordat het zichtbaar wordt voor klanten.</p>
+
+      <p id="bpVoorwaardenStatus" style="margin:0 0 12px;font-weight:700;"></p>
+
+      <input type="file" id="bpVoorwaardenInput" accept="application/pdf" style="display:none;">
+      <button type="button" id="bpVoorwaardenKiesBtn">Voorwaarden-PDF uploaden</button>
+
+      <p class="save-state" id="bpVoorwaardenState" style="min-height:1.2em;"></p>
+
+      <div id="bpVoorwaardenConceptWrap" style="display:none;margin-top:16px;">
+        <h5 style="margin:0 0 8px;">Nieuwe versie — ter controle</h5>
+        <div id="bpVoorwaardenConceptPreview" style="max-height:320px;overflow:auto;background:#fff;color:#172033;border:1px solid var(--line,#e6e8ee);border-radius:10px;padding:16px;font-size:13px;line-height:1.5;"></div>
+        <div class="klant-form-actions" style="margin-top:12px;">
+          <button type="button" id="bpVoorwaardenPublicerenBtn">Publiceren</button>
+          <button type="button" id="bpVoorwaardenVerwerpenBtn">Verwerpen</button>
+        </div>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -11350,6 +11404,14 @@
         document.getElementById('bp-lettertype').value = p.lettertype || 'arial';
         document.getElementById('bp-contact-email').value = p.contactEmail || '';
         document.getElementById('bp-website').value = p.websiteUrl || '';
+        document.getElementById('bp-adres').value = p.adres || '';
+        document.getElementById('bp-postcode').value = p.postcode || '';
+        document.getElementById('bp-stad').value = p.stad || '';
+        document.getElementById('bp-kvk').value = p.kvkNummer || '';
+        document.getElementById('bp-btw').value = p.btwNummer || '';
+        document.getElementById('bp-iban').value = p.iban || '';
+
+        bpToonVoorwaardenStatus(p);
 
         stateEl.style.display = 'none';
         form.style.display = '';
@@ -11357,6 +11419,22 @@
       .catch(function (err) {
         stateEl.textContent = 'Laden mislukt: ' + err.message;
       });
+  }
+
+  function bpToonVoorwaardenStatus(p) {
+    document.getElementById('bedrijfsprofielVoorwaarden').style.display = '';
+    var statusEl = document.getElementById('bpVoorwaardenStatus');
+    statusEl.textContent = p.heeftVoorwaarden
+      ? 'Status: eigen voorwaarden actief op de offerte.'
+      : 'Status: nog geen eigen voorwaarden ingesteld — de offerte toont nu de standaardtekst.';
+
+    var conceptWrap = document.getElementById('bpVoorwaardenConceptWrap');
+    if (p.voorwaardenConceptHtml) {
+      conceptWrap.style.display = '';
+      document.getElementById('bpVoorwaardenConceptPreview').innerHTML = p.voorwaardenConceptHtml;
+    } else {
+      conceptWrap.style.display = 'none';
+    }
   }
 
   // Kleurkiezer en hex-tekstveld blijven met elkaar in de pas — welke van de
@@ -11459,7 +11537,13 @@
         contactEmail: document.getElementById('bp-contact-email').value,
         websiteUrl: document.getElementById('bp-website').value,
         accentKleur: document.getElementById('bp-accentkleur').value,
-        lettertype: document.getElementById('bp-lettertype').value
+        lettertype: document.getElementById('bp-lettertype').value,
+        adres: document.getElementById('bp-adres').value,
+        postcode: document.getElementById('bp-postcode').value,
+        stad: document.getElementById('bp-stad').value,
+        kvkNummer: document.getElementById('bp-kvk').value,
+        btwNummer: document.getElementById('bp-btw').value,
+        iban: document.getElementById('bp-iban').value
       }
     };
 
@@ -11485,6 +11569,81 @@
         saveBtn.disabled = false;
         saveBtn.textContent = 'Opslaan';
       });
+  });
+
+  // Algemene voorwaarden: upload -> AI-conversie (landt als concept, nooit
+  // automatisch live) -> gebruiker keurt goed of verwerpt.
+  document.getElementById('bpVoorwaardenKiesBtn').addEventListener('click', function () {
+    document.getElementById('bpVoorwaardenInput').click();
+  });
+
+  document.getElementById('bpVoorwaardenInput').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    this.value = '';
+    if (!file) return;
+
+    var stateEl = document.getElementById('bpVoorwaardenState');
+    stateEl.textContent = 'AI leest de voorwaarden in… dit kan even duren.';
+    stateEl.className = 'save-state saving';
+
+    var reader = new FileReader();
+    reader.onload = function () {
+      fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profielVoorwaarden: { data: reader.result, bestandsnaam: file.name } })
+      })
+        .then(function (res) {
+          if (res.status === 401) { redirectToLogin(); return null; }
+          return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+        })
+        .then(function (result) {
+          if (!result) return;
+          if (!result.ok) throw new Error((result.data && (result.data.detail || result.data.error)) || 'fout');
+          document.getElementById('bpVoorwaardenConceptWrap').style.display = '';
+          document.getElementById('bpVoorwaardenConceptPreview').innerHTML = result.data.conceptHtml;
+          stateEl.textContent = 'Omgezet — controleer hieronder en klik op Publiceren als het klopt.' + (result.data.opmerking ? ' Let op: ' + result.data.opmerking : '');
+          stateEl.className = 'save-state';
+        })
+        .catch(function (err) {
+          stateEl.textContent = 'Omzetten mislukt: ' + err.message;
+          stateEl.className = 'save-state error';
+        });
+    };
+    reader.readAsDataURL(file);
+  });
+
+  function bpVoorwaardenActie(actie, bezigTekst) {
+    var stateEl = document.getElementById('bpVoorwaardenState');
+    stateEl.textContent = bezigTekst;
+    stateEl.className = 'save-state saving';
+    fetch('/api/auth', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profielVoorwaardenActie: actie })
+    })
+      .then(function (res) {
+        if (res.status === 401) { redirectToLogin(); return null; }
+        return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+      })
+      .then(function (result) {
+        if (!result) return;
+        if (!result.ok) throw new Error((result.data && (result.data.detail || result.data.error)) || 'fout');
+        document.getElementById('bpVoorwaardenConceptWrap').style.display = 'none';
+        loadBedrijfsprofiel();
+        stateEl.textContent = actie === 'publiceren' ? 'Gepubliceerd.' : 'Concept verwijderd.';
+        stateEl.className = 'save-state';
+      })
+      .catch(function (err) {
+        stateEl.textContent = 'Mislukt: ' + err.message;
+        stateEl.className = 'save-state error';
+      });
+  }
+  document.getElementById('bpVoorwaardenPublicerenBtn').addEventListener('click', function () {
+    bpVoorwaardenActie('publiceren', 'Bezig met publiceren…');
+  });
+  document.getElementById('bpVoorwaardenVerwerpenBtn').addEventListener('click', function () {
+    bpVoorwaardenActie('verwerpen', 'Bezig met verwerpen…');
   });
 
   // Eén factuur helemaal los in beeld, met een terugknop — gedeeld door

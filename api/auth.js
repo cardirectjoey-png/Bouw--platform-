@@ -28,6 +28,7 @@ const { sql, ensureSchema } = require('./_lib/db');
 const { sendEmail } = require('./_lib/email');
 const { esc, layout, resolveLogoUrl } = require('./_lib/email-templates');
 const { LETTERTYPE_OPTIES } = require('./_lib/huisstijl');
+const { zetVoorwaardenOm, saniteerVoorwaardenHtml } = require('./_lib/voorwaarden-ai');
 
 const SESSION_DURATION_MS = 1000 * 60 * 60 * 12; // 12 uur geldig
 const TWEEDE_STAP_GELDIG_MS = 1000 * 60 * 10; // 10 minuten om de code in te vullen
@@ -353,7 +354,9 @@ async function handleBedrijfsprofielOphalen(req, res, sessie) {
   try {
     await ensureSchema();
     const { rows } = await sql`
-      SELECT naam, slug, contact_email, website_url, accent_kleur, lettertype, logo_url, logo_url_email
+      SELECT naam, slug, contact_email, website_url, accent_kleur, lettertype, logo_url, logo_url_email,
+        adres, postcode, stad, kvk_nummer, btw_nummer, iban,
+        voorwaarden_html, voorwaarden_concept_html, voorwaarden_bestand_url
       FROM bedrijven WHERE id = ${sessie.bedrijfId}
     `;
     const bedrijf = rows[0];
@@ -370,7 +373,21 @@ async function handleBedrijfsprofielOphalen(req, res, sessie) {
         accentKleur: bedrijf.accent_kleur,
         lettertype: bedrijf.lettertype,
         logoUrl: bedrijf.logo_url,
-        logoUrlEmail: bedrijf.logo_url_email
+        logoUrlEmail: bedrijf.logo_url_email,
+        adres: bedrijf.adres,
+        postcode: bedrijf.postcode,
+        stad: bedrijf.stad,
+        kvkNummer: bedrijf.kvk_nummer,
+        btwNummer: bedrijf.btw_nummer,
+        iban: bedrijf.iban,
+        // De HTML zelf (kan lang zijn) hoeft de client niet standaard te
+        // downloaden — alleen of er iets staat, voor de statusweergave in
+        // het dashboard. De concept-HTML (nog niet gepubliceerd) wel in
+        // volle vorm teruggeven, want die moet juist bekeken/goedgekeurd
+        // worden.
+        heeftVoorwaarden: !!bedrijf.voorwaarden_html,
+        voorwaardenConceptHtml: bedrijf.voorwaarden_concept_html,
+        heeftVoorwaardenBestand: !!bedrijf.voorwaarden_bestand_url
       },
       lettertypeOpties: Object.entries(LETTERTYPE_OPTIES).map(([sleutel, optie]) => ({ sleutel, label: optie.label }))
     });
@@ -381,14 +398,22 @@ async function handleBedrijfsprofielOphalen(req, res, sessie) {
 }
 
 // contactEmail is verplicht (al verplicht bij het aanmaken van een bedrijf,
-// zie handlePlatformNieuwBedrijf); websiteUrl/accentKleur/lettertype zijn
-// optioneel — een lege waarde wist het veld (terug naar de ingebouwde
-// standaard, zie email-templates.js/offerte-template.js/factuur-template.js).
+// zie handlePlatformNieuwBedrijf); de rest is optioneel — een lege waarde
+// wist het veld (terug naar de ingebouwde standaard waar van toepassing,
+// zie email-templates.js/offerte-template.js/factuur-template.js). kvk/btw/
+// iban krijgen bewust geen strenge opmaakcontrole (internationale/afwijkende
+// formaten bestaan) — kvkNummer is wel 8 cijfers, het standaard NL-formaat.
 async function handleBedrijfsprofielUpdate(req, res, sessie, invoer) {
   const contactEmail = typeof invoer.contactEmail === 'string' ? invoer.contactEmail.trim() : '';
   const websiteUrl = typeof invoer.websiteUrl === 'string' ? invoer.websiteUrl.trim() : '';
   const accentKleur = typeof invoer.accentKleur === 'string' ? invoer.accentKleur.trim() : '';
   const lettertype = typeof invoer.lettertype === 'string' ? invoer.lettertype.trim() : '';
+  const adres = typeof invoer.adres === 'string' ? invoer.adres.trim().slice(0, 200) : '';
+  const postcode = typeof invoer.postcode === 'string' ? invoer.postcode.trim().slice(0, 20) : '';
+  const stad = typeof invoer.stad === 'string' ? invoer.stad.trim().slice(0, 100) : '';
+  const kvkNummer = typeof invoer.kvkNummer === 'string' ? invoer.kvkNummer.trim() : '';
+  const btwNummer = typeof invoer.btwNummer === 'string' ? invoer.btwNummer.trim().slice(0, 30) : '';
+  const iban = typeof invoer.iban === 'string' ? invoer.iban.trim().toUpperCase().slice(0, 34) : '';
 
   if (!contactEmail.includes('@')) {
     res.status(400).json({ error: 'Vul een geldig contact-e-mailadres in.' });
@@ -406,6 +431,14 @@ async function handleBedrijfsprofielUpdate(req, res, sessie, invoer) {
     res.status(400).json({ error: 'Onbekend lettertype' });
     return;
   }
+  if (kvkNummer && !/^\d{8}$/.test(kvkNummer)) {
+    res.status(400).json({ error: 'KvK-nummer moet uit 8 cijfers bestaan' });
+    return;
+  }
+  if (iban && !/^[A-Z0-9 ]{10,34}$/.test(iban)) {
+    res.status(400).json({ error: 'IBAN ziet er niet geldig uit' });
+    return;
+  }
 
   try {
     await ensureSchema();
@@ -414,9 +447,15 @@ async function handleBedrijfsprofielUpdate(req, res, sessie, invoer) {
         contact_email = ${contactEmail},
         website_url = ${websiteUrl || null},
         accent_kleur = ${accentKleur || null},
-        lettertype = ${lettertype || null}
+        lettertype = ${lettertype || null},
+        adres = ${adres || null},
+        postcode = ${postcode || null},
+        stad = ${stad || null},
+        kvk_nummer = ${kvkNummer || null},
+        btw_nummer = ${btwNummer || null},
+        iban = ${iban || null}
       WHERE id = ${sessie.bedrijfId}
-      RETURNING contact_email, website_url, accent_kleur, lettertype
+      RETURNING contact_email, website_url, accent_kleur, lettertype, adres, postcode, stad, kvk_nummer, btw_nummer, iban
     `;
     const bedrijf = rows[0];
     res.status(200).json({
@@ -425,7 +464,13 @@ async function handleBedrijfsprofielUpdate(req, res, sessie, invoer) {
         contactEmail: bedrijf.contact_email,
         websiteUrl: bedrijf.website_url,
         accentKleur: bedrijf.accent_kleur,
-        lettertype: bedrijf.lettertype
+        lettertype: bedrijf.lettertype,
+        adres: bedrijf.adres,
+        postcode: bedrijf.postcode,
+        stad: bedrijf.stad,
+        kvkNummer: bedrijf.kvk_nummer,
+        btwNummer: bedrijf.btw_nummer,
+        iban: bedrijf.iban
       }
     });
   } catch (err) {
@@ -519,6 +564,114 @@ async function handleBedrijfsprofielLogo(req, res, sessie, invoer) {
   }
 }
 
+// Algemene voorwaarden uploaden (fase 0 stap 8): het originele bestand gaat
+// als terugval altijd (private) naar Vercel Blob, en wordt daarna meteen
+// door AI omgezet naar HTML — maar dat resultaat komt NOOIT direct live:
+// het landt in voorwaarden_concept_html, waar de gebruiker 'm eerst moet
+// bekijken en goedkeuren (zie handleBedrijfsprofielVoorwaardenActie
+// hieronder). access:'private', in tegenstelling tot het logo: dit bestand
+// wordt nergens rechtstreeks als <img>/link getoond, puur bewaard als
+// terugval.
+async function handleBedrijfsprofielVoorwaarden(req, res, sessie, invoer) {
+  const base64data = typeof invoer.data === 'string' ? invoer.data : '';
+  if (!base64data) {
+    res.status(400).json({ error: 'data is verplicht' });
+    return;
+  }
+
+  const commaIdx = base64data.indexOf(',');
+  const headerDeel = commaIdx !== -1 ? base64data.slice(0, commaIdx) : '';
+  const mediaTypeMatch = /^data:([^;]+);base64$/.exec(headerDeel);
+  const mediaType = mediaTypeMatch ? mediaTypeMatch[1] : 'application/pdf';
+  const rawBase64 = commaIdx !== -1 ? base64data.slice(commaIdx + 1) : base64data;
+
+  let buffer;
+  try {
+    buffer = Buffer.from(rawBase64, 'base64');
+  } catch (err) {
+    res.status(400).json({ error: 'Ongeldige bestandsdata' });
+    return;
+  }
+  if (buffer.length > 3 * 1024 * 1024) {
+    res.status(400).json({ error: 'Bestand is te groot (max 3MB)' });
+    return;
+  }
+
+  let gegevens;
+  try {
+    gegevens = await zetVoorwaardenOm({ base64Data: rawBase64, mediaType });
+  } catch (err) {
+    if (err.code === 'NO_API_KEY') {
+      res.status(500).json({ error: 'AI-conversie is niet geconfigureerd (ANTHROPIC_API_KEY ontbreekt)' });
+      return;
+    }
+    console.error('Omzetten algemene voorwaarden mislukt:', err);
+    res.status(502).json({ error: 'Omzetten mislukt', detail: String(err && err.message || err) });
+    return;
+  }
+
+  if (!gegevens.isVoorwaarden || !gegevens.html) {
+    res.status(400).json({ error: gegevens.opmerking || 'Dit bestand lijkt geen algemene voorwaarden te bevatten.' });
+    return;
+  }
+
+  const conceptHtml = saniteerVoorwaardenHtml(gegevens.html);
+
+  try {
+    await ensureSchema();
+
+    const bestandsnaam = typeof invoer.bestandsnaam === 'string' && invoer.bestandsnaam.trim()
+      ? invoer.bestandsnaam.trim()
+      : 'voorwaarden.pdf';
+    const blob = await put(`bedrijfsprofiel/${sessie.bedrijfId}/voorwaarden-${Date.now()}-${bestandsnaam}`, buffer, {
+      access: 'private',
+      addRandomSuffix: true
+    });
+
+    await sql`
+      UPDATE bedrijven SET voorwaarden_concept_html = ${conceptHtml}, voorwaarden_bestand_url = ${blob.url}
+      WHERE id = ${sessie.bedrijfId}
+    `;
+
+    res.status(200).json({ ok: true, conceptHtml, opmerking: gegevens.opmerking || null });
+  } catch (err) {
+    console.error('Opslaan omgezette voorwaarden mislukt:', err);
+    res.status(502).json({ error: 'Opslaan mislukt', detail: String(err && err.message || err) });
+  }
+}
+
+// Concept goedkeuren (live zetten in voorwaarden_html) of verwerpen (alleen
+// het concept wissen — een eerder gepubliceerde live versie, indien die er
+// is, blijft gewoon staan totdat een nieuwe conversie goedgekeurd wordt).
+async function handleBedrijfsprofielVoorwaardenActie(req, res, sessie, actie) {
+  if (actie !== 'publiceren' && actie !== 'verwerpen') {
+    res.status(400).json({ error: 'actie moet "publiceren" of "verwerpen" zijn' });
+    return;
+  }
+
+  try {
+    await ensureSchema();
+    if (actie === 'publiceren') {
+      const { rows } = await sql`
+        UPDATE bedrijven SET voorwaarden_html = voorwaarden_concept_html, voorwaarden_concept_html = NULL
+        WHERE id = ${sessie.bedrijfId} AND voorwaarden_concept_html IS NOT NULL
+        RETURNING voorwaarden_html
+      `;
+      if (!rows.length) {
+        res.status(400).json({ error: 'Er staat geen concept klaar om te publiceren.' });
+        return;
+      }
+      res.status(200).json({ ok: true, voorwaardenHtml: rows[0].voorwaarden_html });
+    } else {
+      await sql`UPDATE bedrijven SET voorwaarden_concept_html = NULL WHERE id = ${sessie.bedrijfId}`;
+      res.status(200).json({ ok: true });
+    }
+  } catch (err) {
+    console.error('Verwerken voorwaarden-actie mislukt:', err);
+    res.status(502).json({ error: 'Verwerken mislukt', detail: String(err && err.message || err) });
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.method === 'DELETE') {
     res.setHeader(
@@ -561,6 +714,11 @@ module.exports = async function handler(req, res) {
 
     if (body.profielUpdate && typeof body.profielUpdate === 'object') {
       await handleBedrijfsprofielUpdate(req, res, sessie, body.profielUpdate);
+      return;
+    }
+
+    if (typeof body.profielVoorwaardenActie === 'string') {
+      await handleBedrijfsprofielVoorwaardenActie(req, res, sessie, body.profielVoorwaardenActie);
       return;
     }
 
@@ -607,6 +765,15 @@ module.exports = async function handler(req, res) {
     const sessie = await requireSession(req, res);
     if (!sessie) return;
     await handleBedrijfsprofielLogo(req, res, sessie, body.profielLogo);
+    return;
+  }
+
+  // Bedrijfsprofiel: algemene voorwaarden uploaden/omzetten — zelfde reden
+  // vóór de inlogstappen.
+  if (body.profielVoorwaarden && typeof body.profielVoorwaarden === 'object') {
+    const sessie = await requireSession(req, res);
+    if (!sessie) return;
+    await handleBedrijfsprofielVoorwaarden(req, res, sessie, body.profielVoorwaarden);
     return;
   }
 

@@ -222,12 +222,16 @@ E-mail: Info@rjbouwgroep.nl
 // meerwerk-ai.js — getoond als los blok boven de prijstabel, bv. bij een
 // meerwerkfactuur). Voor een creditfactuur ook: isCreditfactuur (bool),
 // creditVoorNummer/creditVoorDatum (van de gecrediteerde factuur) en
-// optioneel creditReden.
+// optioneel creditReden. Optioneel opdrachtnemer (fase 0 stap 7): een
+// bedrijf dat niet RJ Bouwgroep is geeft hier zijn eigen
+// {naam, adres, postcodePlaats, kvk, btwNummer, iban} mee (uit het eigen
+// bedrijfsprofiel) — dat overschrijft dan de interne Rola/JL-opzoeking
+// hieronder. RJ Bouwgroep zelf geeft dit nooit mee en blijft dus het
+// bestaande factuurpartij/BEDRIJVEN-systeem gebruiken.
 // Logo in de kop: dit is het logo van de SaaS-tenant (het bedrijf dat het
 // platform gebruikt — zie bedrijven.logo_url), NIET van de factuurpartij
-// (bedrijf/bedrijfVoor hieronder, Rola/JL — het "Opdrachtnemer"-blok met
-// adres/KvK/BTW blijft bewust RJ Bouwgroep-specifiek). Zonder logo_url valt
-// dit terug op de tenant-naam als tekst, nooit op de factuurpartij-naam.
+// (bedrijf/bedrijfVoor hieronder, Rola/JL). Zonder logo_url valt dit terug
+// op de tenant-naam als tekst, nooit op de factuurpartij-naam.
 function logoBlockHtml(tenantNaam, logoUrl) {
   return logoUrl
     ? `<img class="logo" src="${escHtml(logoUrl)}" alt="${escHtml(tenantNaam)} logo">`
@@ -235,7 +239,7 @@ function logoBlockHtml(tenantNaam, logoUrl) {
 }
 
 function fillFactuurTemplate(fields) {
-  const bedrijf = bedrijfVoor(fields.factuurpartij);
+  const bedrijf = fields.opdrachtnemer || bedrijfVoor(fields.factuurpartij);
   const tenantNaam = fields.bedrijfsnaam || bedrijf.naam;
   const referentieHtml = (fields.offerteNummer || fields.projectTitel)
     ? '<div class="project-card"><strong>' +
