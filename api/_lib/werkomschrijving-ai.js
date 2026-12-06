@@ -41,7 +41,8 @@ const WERKOMSCHRIJVING_TOOL = {
   }
 };
 
-const SYSTEM_PROMPT_WERKOMSCHRIJVING = `Je stelt voor RJ Bouwgroep (bouwbedrijf) een checklist/werkomschrijving op voor een offerte, op basis van de offerte-inhoud, een door de medewerker gekozen titel/onderwerp, en eventuele extra aanwijzingen van de medewerker.
+function systemPromptWerkomschrijving(bedrijfsnaam) {
+  return `Je stelt voor ${bedrijfsnaam} (bouwbedrijf) een checklist/werkomschrijving op voor een offerte, op basis van de offerte-inhoud, een door de medewerker gekozen titel/onderwerp, en eventuele extra aanwijzingen van de medewerker.
 
 De titel bepaalt het soort lijst dat gevraagd wordt — bijvoorbeeld (niet uitputtend, pas je aan op wat de titel en de offerte daadwerkelijk vragen):
 - Een VOORBEREIDINGS-/INBOUWCHECK voor een bouwfase (bv. "Storten"): welke voorzieningen moeten er al zitten vóór die fase afgerond/afgesloten wordt — bijvoorbeeld leidingen, afvoeren, stroomtoevoer, loodgieters- of elektrawerk dat in het beton/de wand moet zitten voordat die dichtgaat.
@@ -59,8 +60,10 @@ Richtlijnen voor elk punt:
 - Geef geen inleidende of afsluitende tekst, alleen de losse punten zelf.
 
 Dit is een EERSTE, door een mens te controleren concept — geen definitief, gegarandeerd volledig document. De checklist wordt in het dashboard als concept getoond dat de medewerker nog kan aanvullen/afvinken/corrigeren vóórdat ermee gewerkt wordt.`;
+}
 
-const SYSTEM_PROMPT_MATERIALEN = `Je stelt voor RJ Bouwgroep (bouwbedrijf) een materialenlijst (bestellijst) op voor een offerte, op basis van de offerte-inhoud, een door de medewerker gekozen titel/onderwerp, en eventuele extra aanwijzingen van de medewerker.
+function systemPromptMaterialen(bedrijfsnaam) {
+  return `Je stelt voor ${bedrijfsnaam} (bouwbedrijf) een materialenlijst (bestellijst) op voor een offerte, op basis van de offerte-inhoud, een door de medewerker gekozen titel/onderwerp, en eventuele extra aanwijzingen van de medewerker.
 
 De lijst bevat de materialen/onderdelen die voor dit onderwerp besteld moeten worden (bv. bij "Kozijnen": de kozijnen zelf met type/afmetingen, beslag, afdichting — bij "Sanitair": toilet, wastafel, kranen, leidingmateriaal). Elk punt is één te bestellen materiaal/onderdeel, met aantal/maat/specificatie als dat uit de offerte of de aanwijzingen is af te leiden.
 
@@ -76,6 +79,7 @@ Richtlijnen voor elk punt:
 - Geef geen inleidende of afsluitende tekst, alleen de losse punten zelf.
 
 Dit is een EERSTE, door een mens te controleren concept — geen definitief, gegarandeerd volledige bestellijst. De lijst wordt in het dashboard als concept getoond dat de medewerker nog kan aanvullen/afvinken/corrigeren vóórdat er daadwerkelijk besteld wordt.`;
+}
 
 async function roepClaudeAan(system, userContent) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
@@ -132,9 +136,10 @@ function placeholderRegels(titel) {
   ];
 }
 
-async function genereerWerkomschrijving({ projectTitel, werkzaamhedenHtml, titel, tips, categorie }) {
+async function genereerWerkomschrijving({ projectTitel, werkzaamhedenHtml, titel, tips, categorie, bedrijfsnaam }) {
+  const naam = bedrijfsnaam || 'RJ Bouwgroep';
   const isMaterialen = categorie === 'materialen';
-  const systemPrompt = isMaterialen ? SYSTEM_PROMPT_MATERIALEN : SYSTEM_PROMPT_WERKOMSCHRIJVING;
+  const systemPrompt = isMaterialen ? systemPromptMaterialen(naam) : systemPromptWerkomschrijving(naam);
   const soortLijst = isMaterialen ? 'materialenlijst' : 'checklist';
 
   const userContent =
@@ -149,8 +154,8 @@ async function genereerWerkomschrijving({ projectTitel, werkzaamhedenHtml, titel
 
   if (!regels.length) {
     const fallbackSystem = isMaterialen
-      ? 'Je noemt voor RJ Bouwgroep (bouwbedrijf) een algemene, in Nederland gangbare materialenlijst van minstens 5 te bestellen materialen/onderdelen voor het opgegeven onderwerp bij een bouwproject — puur op basis van standaard vakpraktijk. Kort, concreet, elk punt op zichzelf. Geen inleidende of afsluitende tekst.'
-      : 'Je noemt voor RJ Bouwgroep (bouwbedrijf) een algemene, in Nederland gangbare checklist van minstens 5 punten voor het opgegeven onderwerp bij een bouwproject — puur op basis van standaard vakpraktijk. Kort, concreet, elk punt op zichzelf. Geen inleidende of afsluitende tekst.';
+      ? `Je noemt voor ${naam} (bouwbedrijf) een algemene, in Nederland gangbare materialenlijst van minstens 5 te bestellen materialen/onderdelen voor het opgegeven onderwerp bij een bouwproject — puur op basis van standaard vakpraktijk. Kort, concreet, elk punt op zichzelf. Geen inleidende of afsluitende tekst.`
+      : `Je noemt voor ${naam} (bouwbedrijf) een algemene, in Nederland gangbare checklist van minstens 5 punten voor het opgegeven onderwerp bij een bouwproject — puur op basis van standaard vakpraktijk. Kort, concreet, elk punt op zichzelf. Geen inleidende of afsluitende tekst.`;
     const fallbackContent = `Onderwerp: ${titel}` + (tips ? `\n\nAanwijzingen van de medewerker:\n${tips}` : '');
     const poging2 = await roepClaudeAan(fallbackSystem, fallbackContent);
     regels = poging2.regels;

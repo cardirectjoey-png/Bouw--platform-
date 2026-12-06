@@ -47,13 +47,17 @@ module.exports = async function handler(req, res) {
         return;
       }
       try {
-        const { rows } = await sql`SELECT id, klantnaam FROM klanten WHERE meerwerklijst_token = ${meerwerkToken}`;
+        const { rows } = await sql`
+          SELECT k.id, k.klantnaam, k.bedrijf_id, b.contact_email AS bedrijf_contact_email
+          FROM klanten k JOIN bedrijven b ON b.id = k.bedrijf_id
+          WHERE k.meerwerklijst_token = ${meerwerkToken}
+        `;
         if (!rows.length) {
           res.status(404).json({ error: 'Lijst niet gevonden' });
           return;
         }
-        await sql`INSERT INTO meerwerk_berichten (klant_id, tekst) VALUES (${rows[0].id}, ${tekst})`;
-        const notificationEmail = process.env.NOTIFICATION_EMAIL || 'info@rjbouwgroep.nl';
+        await sql`INSERT INTO meerwerk_berichten (klant_id, tekst, bedrijf_id) VALUES (${rows[0].id}, ${tekst}, ${rows[0].bedrijf_id})`;
+        const notificationEmail = rows[0].bedrijf_contact_email || process.env.NOTIFICATION_EMAIL || 'info@rjbouwgroep.nl';
         await sendEmail({
           to: notificationEmail,
           subject: `Nieuwe vraag/suggestie van ${rows[0].klantnaam || 'klant'} (meer-/minderwerk)`,

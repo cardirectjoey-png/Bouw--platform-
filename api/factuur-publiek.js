@@ -56,10 +56,12 @@ function magOnlineBetalen(factuur) {
 async function haalFactuurOp(token) {
   const { rows } = await sql`
     SELECT f.*, o.offerte_nummer, k.klantnaam, k.adres, k.postcode, k.stad, k.project, k.factuurpartij,
-      orig.factuur_nummer AS credit_van_nummer, orig.datum_factuur AS credit_van_datum
+      orig.factuur_nummer AS credit_van_nummer, orig.datum_factuur AS credit_van_datum,
+      b.naam AS bedrijfsnaam, b.logo_url
     FROM facturen f
     LEFT JOIN offertes o ON o.id = f.offerte_id
     JOIN klanten k ON k.id = f.klant_id
+    JOIN bedrijven b ON b.id = f.bedrijf_id
     LEFT JOIN facturen orig ON orig.id = f.credit_van_factuur_id
     WHERE f.token = ${token}
   `;
@@ -87,7 +89,9 @@ function bouwFactuurHtml(f) {
     isCreditfactuur: !!f.credit_van_factuur_id,
     creditVoorNummer: f.credit_van_nummer,
     creditVoorDatum: fmtNL(f.credit_van_datum),
-    creditReden: f.credit_reden
+    creditReden: f.credit_reden,
+    bedrijfsnaam: f.bedrijfsnaam,
+    logoUrl: f.logo_url
   });
 }
 

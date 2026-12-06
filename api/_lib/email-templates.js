@@ -19,7 +19,23 @@ function esc(s) {
     .replace(/>/g, '&gt;');
 }
 
-function layout({ title, bodyHtml, logoUrl }) {
+// bedrijfsnaam/contactEmail/websiteUrl: van het bedrijf dat deze mail
+// verstuurt (zie sessie.naam/contactEmail/websiteUrl via requireSession, of
+// het eigen bedrijfsveld bij een publieke/sessieloze route) — geen van
+// drieën is verplicht, zodat een bedrijf zonder (nog) ingevuld
+// contactadres/website de mail nog steeds goed krijgt, alleen zonder die
+// regel. logoUrl ontbreekt vaak (nieuw bedrijf zonder eigen logo): dan komt
+// de bedrijfsnaam zelf, als tekst, in de kop te staan i.p.v. een
+// <img>-tag.
+function layout({ title, bodyHtml, logoUrl, bedrijfsnaam, contactEmail, websiteUrl }) {
+  const naam = bedrijfsnaam || 'Bouw Platform';
+  const logoHtml = logoUrl
+    ? `<img src="${esc(logoUrl)}" alt="${esc(naam)}" width="200" style="display:block;margin:0 auto;width:200px;max-width:70%;height:auto;">`
+    : `<span style="display:block;color:#f3efe7;font-size:22px;font-weight:700;">${esc(naam)}</span>`;
+  const footerParts = [esc(naam)];
+  if (contactEmail) footerParts.push(esc(contactEmail));
+  if (websiteUrl) footerParts.push(`<a href="${esc(websiteUrl)}" style="color:#c9a45c;text-decoration:none;">${esc(websiteUrl.replace(/^https?:\/\//, ''))}</a>`);
+
   return `<!doctype html>
 <html lang="nl">
 <head>
@@ -27,7 +43,7 @@ function layout({ title, bodyHtml, logoUrl }) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark">
 <meta name="supported-color-schemes" content="dark">
-<title>${esc(title || 'RJ Bouwgroep')}</title>
+<title>${esc(title || naam)}</title>
 </head>
 <body style="margin:0;padding:0;background:#0b0f0d;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#0b0f0d" style="background:#0b0f0d;">
@@ -35,7 +51,7 @@ function layout({ title, bodyHtml, logoUrl }) {
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" bgcolor="#161c19" style="width:560px;max-width:100%;background:#161c19;border:1px solid #262e29;border-radius:16px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;">
 
 <tr><td bgcolor="#161c19" style="background:#161c19;padding:34px 32px 26px;text-align:center;">
-  <img src="${esc(logoUrl)}" alt="RJ Bouwgroep" width="200" style="display:block;margin:0 auto;width:200px;max-width:70%;height:auto;">
+  ${logoHtml}
 </td></tr>
 
 <tr><td style="height:4px;line-height:4px;font-size:0;background:linear-gradient(90deg,#c9a45c,#e0bd77,#c9a45c);" bgcolor="#c9a45c">&nbsp;</td></tr>
@@ -45,7 +61,7 @@ ${bodyHtml}
 </td></tr>
 
 <tr><td bgcolor="#12100c" style="background:#12100c;border-top:1px solid #262e29;padding:18px 32px;text-align:center;color:#9ba39d;font-size:25px;">
-  RJ Bouwgroep &middot; info@rjbouwgroep.nl &middot; <a href="https://rjbouwgroep.nl" style="color:#c9a45c;text-decoration:none;">rjbouwgroep.nl</a>
+  ${footerParts.join(' &middot; ')}
 </td></tr>
 
 </table>
@@ -75,13 +91,23 @@ function button(text, url) {
 </table>`;
 }
 
-// Vaste afsluiting voor alle klant-mails.
-function signature() {
+// Afsluiting voor alle klant-mails, met de naam van het bedrijf dat de mail
+// verstuurt.
+function signature(bedrijfsnaam) {
   return (
     `<p style="margin-top:26px;color:#f3efe7;">Met vriendelijke groet,<br>` +
-    `Ronald en Joey Lasaroms<br>` +
-    `RJ Bouwgroep</p>`
+    `${esc(bedrijfsnaam || 'Bouw Platform')}</p>`
   );
 }
 
-module.exports = { esc, layout, button, signature, paragraphsHtml };
+// Logo-URL's in de bedrijven-tabel kunnen relatief zijn (zoals RJ
+// Bouwgroep's '/assets/logo-web.png', dat op dit platform's eigen domein
+// staat) of absoluut (een bedrijf dat ooit een eigen, extern gehost logo
+// instelt) — een e-mail heeft altijd een absolute URL nodig, dus dit maakt
+// daar in beide gevallen één van. Geeft null terug als er geen logo is.
+function resolveLogoUrl(logoUrl, baseUrl) {
+  if (!logoUrl) return null;
+  return /^https?:\/\//i.test(logoUrl) ? logoUrl : `${baseUrl}${logoUrl}`;
+}
+
+module.exports = { esc, layout, button, signature, paragraphsHtml, resolveLogoUrl };

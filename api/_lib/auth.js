@@ -70,7 +70,8 @@ async function requireSession(req, res) {
   try {
     await ensureSchema();
     const { rows } = await sql`
-      SELECT id, naam, slug, sessie_secret, is_platformbeheerder, status
+      SELECT id, naam, slug, sessie_secret, is_platformbeheerder, status,
+        contact_email, logo_url, logo_url_email, website_url
       FROM bedrijven WHERE id = ${parsed.bedrijfId}
     `;
     bedrijf = rows[0];
@@ -89,7 +90,11 @@ async function requireSession(req, res) {
     bedrijfId: bedrijf.id,
     naam: bedrijf.naam,
     slug: bedrijf.slug,
-    isPlatformbeheerder: bedrijf.is_platformbeheerder
+    isPlatformbeheerder: bedrijf.is_platformbeheerder,
+    contactEmail: bedrijf.contact_email,
+    logoUrl: bedrijf.logo_url,
+    logoUrlEmail: bedrijf.logo_url_email,
+    websiteUrl: bedrijf.website_url
   };
 }
 

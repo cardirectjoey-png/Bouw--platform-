@@ -39,9 +39,9 @@ function fmtWeekLabel(weekStartIso) {
   return 'Week ' + isoWeekNummer(weekStartIso) + ' (' + fmtDatumNl(weekStartIso) + ' t/m ' + fmtDatumNl(naarLokaleIsoDatum(zo)) + ')';
 }
 
-async function bouwWerkplanningXlsx({ titel, planning }) {
+async function bouwWerkplanningXlsx({ titel, planning, bedrijfsnaam }) {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'RJ Bouwgroep';
+  workbook.creator = bedrijfsnaam || 'RJ Bouwgroep';
   workbook.created = new Date();
   const sheet = workbook.addWorksheet('Planning');
 

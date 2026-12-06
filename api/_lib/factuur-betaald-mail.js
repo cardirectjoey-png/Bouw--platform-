@@ -14,7 +14,7 @@ const { sql } = require('./db');
 const { fillFactuurTemplate } = require('./factuur-template');
 const { renderHtmlToPdf, veiligeBestandsnaam } = require('./pdf-renderer');
 const { sendEmail } = require('./email');
-const { esc, layout, signature } = require('./email-templates');
+const { esc, layout, signature, resolveLogoUrl } = require('./email-templates');
 const { formatEuro } = require('./prijs-helpers');
 
 function fmtNL(datumWaarde) {
@@ -37,10 +37,12 @@ function parsePrijsregels(json) {
 async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
   try {
     const { rows } = await sql`
-      SELECT f.*, o.offerte_nummer, k.klantnaam, k.adres, k.postcode, k.stad, k.project, k.factuurpartij, k.email
+      SELECT f.*, o.offerte_nummer, k.klantnaam, k.adres, k.postcode, k.stad, k.project, k.factuurpartij, k.email,
+        b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url, b.logo_url_email, b.website_url
       FROM facturen f
       LEFT JOIN offertes o ON o.id = f.offerte_id
       JOIN klanten k ON k.id = f.klant_id
+      JOIN bedrijven b ON b.id = f.bedrijf_id
       WHERE f.id = ${factuurId}
     `;
     const f = rows[0];
@@ -64,7 +66,9 @@ async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
       werkzaamhedenHtml: f.werkzaamheden_html || '',
       status: 'Betaald',
       betaaldOp: fmtNL(f.betaald_op),
-      isCreditfactuur: false
+      isCreditfactuur: false,
+      bedrijfsnaam: f.bedrijfsnaam,
+      logoUrl: f.logo_url
     });
 
     const pdfBuffer = await renderHtmlToPdf(factuurHtml, baseUrl);
@@ -75,12 +79,15 @@ async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
       subject: `Bedankt voor uw betaling — ${factuurLabel}`,
       html: layout({
         title: 'Bedankt voor uw betaling',
-        logoUrl: `${baseUrl}/assets/logo-web.png`,
+        bedrijfsnaam: f.bedrijfsnaam,
+        contactEmail: f.bedrijf_contact_email,
+        websiteUrl: f.website_url,
+        logoUrl: resolveLogoUrl(f.logo_url_email, baseUrl),
         bodyHtml:
           `<p>Beste ${esc(f.klantnaam || '')},</p>` +
           `<p>Bedankt voor uw betaling van <strong>${esc(factuurLabel)}</strong>, ter waarde van &euro; ${esc(formatEuro(f.bedrag_incl))} (incl. btw). Wij hebben deze in goede orde ontvangen.</p>` +
           `<p>Bijgevoegd vindt u de factuur, met de betaalstatus erop vermeld.</p>` +
-          signature()
+          signature(f.bedrijfsnaam)
       }),
       attachments: [{
         filename: `Factuur-${veiligeBestandsnaam(f.factuur_nummer || String(f.id))}.pdf`,

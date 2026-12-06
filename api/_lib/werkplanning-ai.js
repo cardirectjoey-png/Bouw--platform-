@@ -67,7 +67,8 @@ const WERKPLANNING_TOOL = {
   }
 };
 
-const GENEREREN_SYSTEM_PROMPT = `Je maakt voor RJ Bouwgroep (bouwbedrijf) een globale werkplanning voor een project, op basis van de offerte-inhoud en eventuele aanwijzingen van de medewerker.
+function genererenSystemPrompt(bedrijfsnaam) {
+  return `Je maakt voor ${bedrijfsnaam} (bouwbedrijf) een globale werkplanning voor een project, op basis van de offerte-inhoud en eventuele aanwijzingen van de medewerker.
 
 Dit is een planning op hoofdlijnen, GEEN gedetailleerde planning: noem alleen de hoofdwerkzaamheden/grote bouwfases (bijvoorbeeld bij een aanbouw: grondwerk/graven, fundering, stellen/opbouw, metselwerk, dakconstructie, kozijnen/dichtzetten, installaties, afbouw, oplevering — pas dit aan op wat voor soort project het daadwerkelijk is volgens de offerte). Niet elk klein onderdeel uit de offerte hoeft een eigen werkzaamheid te worden — vat kleinere, samenhangende onderdelen samen tot één logische fase. Richtlijn: meestal 5 tot 12 werkzaamheden, nooit meer dan 16.
 
@@ -76,14 +77,17 @@ Zet de werkzaamheden in de juiste, logische bouwvolgorde (bv. eerst graven, dan 
 Verdeel de werkzaamheden daarna over de beschikbare werkdagen in de meegegeven lijst, in die logische volgorde, met een redelijke inschatting van hoeveel werkdagen elke fase ongeveer nodig heeft gezien de omvang van het project — grotere/duurdere onderdelen van de offerte verdienen meer werkdagen dan kleine. Werkzaamheden mogen na elkaar lopen (normaal) of een stuk overlappen als dat logisch is (bv. installaties tijdens de afbouwfase) — vermijd onnodige lege werkdagen waarop niets gepland staat, tenzij de planning duidelijk meer tijd nodig heeft dan de hoofdwerkzaamheden samen vullen. Gebruik uitsluitend datums uit de meegegeven lijst van werkdagen — nooit een weekenddag of een datum buiten de opgegeven periode.
 
 Dit is een eerste voorstel dat de medewerker zelf nog handmatig kan aanpassen (vakjes aan/uit klikken, werkzaamheden toevoegen/verwijderen) — een redelijke, logische eerste invulling is voldoende, het hoeft niet perfect te zijn.`;
+}
 
-const AANPASSEN_SYSTEM_PROMPT = `Je past voor RJ Bouwgroep (bouwbedrijf) een al bestaande werkplanning aan volgens een instructie van de medewerker (bijvoorbeeld: een werkzaamheid toevoegen, een werkzaamheid verwijderen, of een werkzaamheid verder naar voren of naar achteren in de planning zetten).
+function aanpassenSystemPrompt(bedrijfsnaam) {
+  return `Je past voor ${bedrijfsnaam} (bouwbedrijf) een al bestaande werkplanning aan volgens een instructie van de medewerker (bijvoorbeeld: een werkzaamheid toevoegen, een werkzaamheid verwijderen, of een werkzaamheid verder naar voren of naar achteren in de planning zetten).
 
 Voer alleen uit wat de instructie vraagt — laat de rest van de planning zoveel mogelijk ongewijzigd. Geef de VOLLEDIGE nieuwe planning terug (alle werkzaamheden en alle ingevulde werkdagen), niet alleen het aangepaste deel. Voor een bestaande werkzaamheid die ongewijzigd blijft: houd hetzelfde id aan. Voor een nieuwe werkzaamheid: verzin een nog niet gebruikt id.
 
 Let bij het verschuiven, toevoegen of verwijderen van een werkzaamheid op dat de bouwvolgorde van de hele planning logisch blijft kloppen (bv. fundering kan niet vóór het grondwerk komen) — schuif waar nodig ook andere werkzaamheden een beetje mee om dat kloppend te houden, en zorg dat de kolomvolgorde in je antwoord overeenkomt met de (eventueel aangepaste) bouwvolgorde.
 
 Gebruik uitsluitend datums uit de meegegeven lijst van werkdagen — nooit een weekenddag of een datum buiten de opgegeven periode.`;
+}
 
 function aanwijzingenTekst(aanwijzingen) {
   if (!aanwijzingen) return '';
@@ -139,7 +143,7 @@ async function roepClaudeAan({ system, userContent }) {
 
 // Eerste voorstel (of: opnieuw volledig laten genereren, wat de vorige
 // planning van deze offerte overschrijft — zie offertes.js).
-async function genereerWerkplanning({ projectTitel, werkzaamhedenHtml, aanwijzingen, beginDatum, eindDatum }) {
+async function genereerWerkplanning({ projectTitel, werkzaamhedenHtml, aanwijzingen, beginDatum, eindDatum, bedrijfsnaam }) {
   const werkdagen = werkdagenTussen(beginDatum, eindDatum);
   if (!werkdagen.length) {
     throw new Error('Geen geldige werkdagen tussen de opgegeven begin- en einddatum.');
@@ -152,7 +156,7 @@ async function genereerWerkplanning({ projectTitel, werkzaamhedenHtml, aanwijzin
     `Geldige werkdagen (ma t/m vr) in deze periode:\n${werkdagen.join(', ')}` +
     aanwijzingenTekst(aanwijzingen);
 
-  const result = await roepClaudeAan({ system: GENEREREN_SYSTEM_PROMPT, userContent });
+  const result = await roepClaudeAan({ system: genererenSystemPrompt(bedrijfsnaam || 'RJ Bouwgroep'), userContent });
   const werkzaamheden = Array.isArray(result.werkzaamheden) ? result.werkzaamheden : [];
   if (!werkzaamheden.length) {
     throw new Error('Kon geen werkzaamheden bepalen op basis van deze offerte.');
@@ -169,7 +173,7 @@ async function genereerWerkplanning({ projectTitel, werkzaamhedenHtml, aanwijzin
 // vóór het grondwerk" of "haal de schilderfase eruit") — stuurt de huidige
 // planning compact mee zodat Claude kan voortbouwen i.p.v. alles opnieuw te
 // verzinnen.
-async function pasWerkplanningAan({ projectTitel, beginDatum, eindDatum, huidigeWerkzaamheden, huidigeCellen, instructie }) {
+async function pasWerkplanningAan({ projectTitel, beginDatum, eindDatum, huidigeWerkzaamheden, huidigeCellen, instructie, bedrijfsnaam }) {
   const werkdagen = werkdagenTussen(beginDatum, eindDatum);
   if (!werkdagen.length) {
     throw new Error('Geen geldige werkdagen tussen de opgegeven begin- en einddatum.');
@@ -186,7 +190,7 @@ async function pasWerkplanningAan({ projectTitel, beginDatum, eindDatum, huidige
     `Huidige planning (id naam: ingeplande datums):\n${huidigeOverzicht || '(nog leeg)'}\n\n` +
     `Instructie van de medewerker:\n${instructie}`;
 
-  const result = await roepClaudeAan({ system: AANPASSEN_SYSTEM_PROMPT, userContent });
+  const result = await roepClaudeAan({ system: aanpassenSystemPrompt(bedrijfsnaam || 'RJ Bouwgroep'), userContent });
   const werkzaamheden = Array.isArray(result.werkzaamheden) ? result.werkzaamheden : [];
   if (!werkzaamheden.length) {
     throw new Error('Kon niet bepalen wat er aangepast moest worden op basis van deze instructie.');

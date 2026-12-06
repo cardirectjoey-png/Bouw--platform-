@@ -26,12 +26,14 @@ const Anthropic = require('@anthropic-ai/sdk');
 
 const OPMAAK_REGELS = `Gebruik binnen een hoofdstuk uitsluitend <p>, <ul><li> en <strong> — geen andere tags, geen inline styles, geen klassen. Uitzondering: <a href="..."> mag, maar alleen als de extra instructie daar expliciet om vraagt (met target="_blank" rel="noopener" bij een externe link) — verzin nooit zelf een link, gebruik alleen een URL die letterlijk in de extra instructie staat. Schrijf in zakelijk, helder Nederlands, in dezelfde toon als een officiële offerte (geen spreektaal, geen "ik/we", gebruik "wij"/"de aannemer"/lijdende vorm).`;
 
-const OUTLINE_SYSTEM_PROMPT = `Je bereidt voor RJ Bouwgroep (bouwbedrijf) een offerte voor op basis van een losse, informele tekst met werkzaamheden. Dit is stap 1: je maakt nog geen volledige offerte, alleen een overzicht.
+function outlineSystemPrompt(bedrijfsnaam) {
+  return `Je bereidt voor ${bedrijfsnaam} (bouwbedrijf) een offerte voor op basis van een losse, informele tekst met werkzaamheden. Dit is stap 1: je maakt nog geen volledige offerte, alleen een overzicht.
 
 Lever op:
 - Een korte introductie (2-4 zinnen, geen hoofdstuktitel) die het project in het kort omschrijft.
 - Een lijst van logische, genummerde hoofdstukken/bouwfasen (bijvoorbeeld per bouwfase, per ruimte of per vakgebied) die samen de hele aangeleverde tekst dekken. Voor elk hoofdstuk: een titel en een korte scope-omschrijving (1-3 zinnen) van precies welk deel van de aangeleverde tekst daar hoort — dit wordt straks los per hoofdstuk in detail uitgeschreven, dus wees concreet en volledig over wat er in elk hoofdstuk moet komen.
 - Verzin geen hoofdstukken die niets met de aangeleverde tekst te maken hebben, en laat niets uit de aangeleverde tekst weg — alles moet in precies één hoofdstuk terugkomen.`;
+}
 
 const OUTLINE_TOOL = {
   name: 'offerte_overzicht',
@@ -60,7 +62,8 @@ const OUTLINE_TOOL = {
   }
 };
 
-const HOOFDSTUK_SYSTEM_PROMPT = `Je schrijft voor RJ Bouwgroep (bouwbedrijf) één hoofdstuk van een offerte volledig uit, op basis van de volledige oorspronkelijke werkomschrijving en de scope die voor dit specifieke hoofdstuk is afgesproken. Schrijf uitsluitend het gevraagde hoofdstuk, niet de rest van de offerte.
+function hoofdstukSystemPrompt(bedrijfsnaam) {
+  return `Je schrijft voor ${bedrijfsnaam} (bouwbedrijf) één hoofdstuk van een offerte volledig uit, op basis van de volledige oorspronkelijke werkomschrijving en de scope die voor dit specifieke hoofdstuk is afgesproken. Schrijf uitsluitend het gevraagde hoofdstuk, niet de rest van de offerte.
 
 Vaste opmaak, verplicht:
 <section class="section"><h2>{nummer}. {titel}</h2><div class="section-body">
@@ -71,6 +74,7 @@ Vaste opmaak, verplicht:
 
 ${OPMAAK_REGELS}
 Baseer de inhoud uitsluitend op het deel van de werkomschrijving dat bij de scope van dit hoofdstuk hoort — verzin geen werkzaamheden die niet in de tekst staan en niet duidelijk gebruikelijk zijn bij het genoemde werk.`;
+}
 
 function chapterTool(nummerOfLabel) {
   const omschrijving = typeof nummerOfLabel === 'number' ? 'hoofdstuk ' + nummerOfLabel : String(nummerOfLabel);
@@ -118,7 +122,8 @@ function renumberSectie(html, nieuwNummer) {
   return html.replace(/(<h2>)\s*(?:\d+\.\s*)?/, `$1${nieuwNummer}. `);
 }
 
-const WIJZIGINGSPLAN_SYSTEM_PROMPT = `Je onderhoudt voor RJ Bouwgroep (bouwbedrijf) een al bestaande offerte. Een medewerker geeft een korte instructie om iets aan te passen of toe te voegen — jij bepaalt wat dat concreet betekent voor de offerte, zonder de offerte zelf al te herschrijven (dat gebeurt in een latere stap).
+function wijzigingsplanSystemPrompt(bedrijfsnaam) {
+  return `Je onderhoudt voor ${bedrijfsnaam} (bouwbedrijf) een al bestaande offerte. Een medewerker geeft een korte instructie om iets aan te passen of toe te voegen — jij bepaalt wat dat concreet betekent voor de offerte, zonder de offerte zelf al te herschrijven (dat gebeurt in een latere stap).
 
 Voor elke gevraagde wijziging geef je op:
 - "aanpassen": een bestaand hoofdstuk (op nummer) moet inhoudelijk veranderen.
@@ -128,6 +133,7 @@ Voor elke gevraagde wijziging geef je op:
 Geef ook aan of de introductie zelf moet meeveranderen (bv. als een compleet nieuw onderdeel van het project wordt toegevoegd) — zo niet, laat dat veld op null staan.
 
 Voer alleen uit wat de instructie vraagt. Verzin geen aanvullende wijzigingen die niet gevraagd zijn.`;
+}
 
 const WIJZIGINGSPLAN_TOOL = {
   name: 'offerte_wijzigingsplan',
@@ -159,7 +165,8 @@ const WIJZIGINGSPLAN_TOOL = {
   }
 };
 
-const HOOFDSTUK_AANPASSEN_SYSTEM_PROMPT = `Je herschrijft voor RJ Bouwgroep (bouwbedrijf) één bestaand hoofdstuk van een offerte, volgens een concrete opdracht. Pas alleen aan wat de opdracht vraagt — laat de rest van de inhoud van dit hoofdstuk ongewijzigd staan.
+function hoofdstukAanpassenSystemPrompt(bedrijfsnaam) {
+  return `Je herschrijft voor ${bedrijfsnaam} (bouwbedrijf) één bestaand hoofdstuk van een offerte, volgens een concrete opdracht. Pas alleen aan wat de opdracht vraagt — laat de rest van de inhoud van dit hoofdstuk ongewijzigd staan.
 
 Vaste opmaak, verplicht (zelfde structuur als het huidige hoofdstuk):
 <section class="section"><h2>{nummer}. {titel}</h2><div class="section-body">
@@ -168,8 +175,10 @@ Vaste opmaak, verplicht (zelfde structuur als het huidige hoofdstuk):
 </div></section>
 
 ${OPMAAK_REGELS}`;
+}
 
-const HOOFDSTUK_NIEUW_SYSTEM_PROMPT = `Je schrijft voor RJ Bouwgroep (bouwbedrijf) een heel nieuw hoofdstuk voor een al bestaande offerte, volgens een concrete opdracht.
+function hoofdstukNieuwSystemPrompt(bedrijfsnaam) {
+  return `Je schrijft voor ${bedrijfsnaam} (bouwbedrijf) een heel nieuw hoofdstuk voor een al bestaande offerte, volgens een concrete opdracht.
 
 Vaste opmaak, verplicht:
 <section class="section"><h2>{nummer}. {titel}</h2><div class="section-body">
@@ -179,13 +188,14 @@ Vaste opmaak, verplicht:
 </div></section>
 
 ${OPMAAK_REGELS}`;
+}
 
 // Stap 1 (los aan te roepen): bepalen wélke hoofdstukken moeten veranderen —
 // klein en snel, de ongemoeide hoofdstukken worden hier niet aan Claude
 // voorgelegd. Levert het plan zelf op (voor stap 2, zie voerWijzigingsplanUit)
 // én de bestaande hoofdstukken + hun titels (zodat de aanroeper een leesbare
 // samenvatting kan opbouwen zonder zelf opnieuw te hoeven parsen).
-async function maakWijzigingsplan({ projectTitel, werkzaamhedenHtml, instructie }) {
+async function maakWijzigingsplan({ projectTitel, werkzaamhedenHtml, instructie, bedrijfsnaam }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     const err = new Error('ANTHROPIC_API_KEY niet geconfigureerd');
@@ -202,7 +212,7 @@ async function maakWijzigingsplan({ projectTitel, werkzaamhedenHtml, instructie 
   const hoofdstukkenOverzicht = bestaandeSecties.map((s) => `${s.nummer}. ${s.titel}`).join('\n');
 
   const plan = await tooluseCall(client, {
-    system: WIJZIGINGSPLAN_SYSTEM_PROMPT,
+    system: wijzigingsplanSystemPrompt(bedrijfsnaam || 'RJ Bouwgroep'),
     tool: WIJZIGINGSPLAN_TOOL,
     maxTokens: 2000,
     userContent: `Project: ${projectTitel}\n\nHuidige hoofdstukken:\n${hoofdstukkenOverzicht}\n\nInstructie van de medewerker:\n${instructie}`
@@ -219,7 +229,7 @@ async function maakWijzigingsplan({ projectTitel, werkzaamhedenHtml, instructie 
 // Stap 2 (los aan te roepen): voert een door maakWijzigingsplan opgeleverd
 // (en eventueel door de gebruiker beoordeeld/bijgesteld) plan daadwerkelijk
 // uit: schrijft de aangepaste/nieuwe hoofdstukken en voegt alles samen.
-async function voerWijzigingsplanUit({ projectTitel, introductieHtml, werkzaamhedenHtml, plan }) {
+async function voerWijzigingsplanUit({ projectTitel, introductieHtml, werkzaamhedenHtml, plan, bedrijfsnaam }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     const err = new Error('ANTHROPIC_API_KEY niet geconfigureerd');
@@ -261,7 +271,7 @@ async function voerWijzigingsplanUit({ projectTitel, introductieHtml, werkzaamhe
         throw new Error('Claude wilde hoofdstuk ' + w.hoofdstukNummer + ' aanpassen, maar dat hoofdstuk bestaat niet.');
       }
       const result = await tooluseCall(client, {
-        system: HOOFDSTUK_AANPASSEN_SYSTEM_PROMPT,
+        system: hoofdstukAanpassenSystemPrompt(bedrijfsnaam || 'RJ Bouwgroep'),
         tool: chapterTool(bestaand.nummer),
         maxTokens: 4000,
         userContent: `Project: ${projectTitel}\n\nHuidig hoofdstuk ${bestaand.nummer} ("${bestaand.titel}"):\n${bestaand.html}\n\nOpdracht: ${w.opdracht}`
@@ -275,7 +285,7 @@ async function voerWijzigingsplanUit({ projectTitel, introductieHtml, werkzaamhe
       const naNummerGevraagd = w.naHoofdstukNummer != null ? w.naHoofdstukNummer : bestaandeSecties[bestaandeSecties.length - 1].nummer;
       const naNummer = dichtstbijzijndeBehoudenNummer(naNummerGevraagd);
       const result = await tooluseCall(client, {
-        system: HOOFDSTUK_NIEUW_SYSTEM_PROMPT,
+        system: hoofdstukNieuwSystemPrompt(bedrijfsnaam || 'RJ Bouwgroep'),
         tool: chapterTool('het nieuwe hoofdstuk'),
         maxTokens: 4000,
         userContent: `Project: ${projectTitel}\n\nHuidige hoofdstukken (voor context, niet herschrijven):\n${hoofdstukkenOverzicht}\n\nSchrijf een nieuw hoofdstuk: "${w.titel || ''}".\nOpdracht: ${w.opdracht}`
@@ -317,9 +327,9 @@ async function voerWijzigingsplanUit({ projectTitel, introductieHtml, werkzaamhe
 // tussentijdse beoordeling — gebruikt door het "AI laten aanvullen of een
 // hoofdstuk aanpassen"-veld bij het bewerken van een offerte, waar dat ene
 // stapje volstaat.
-async function wijzigOfferteInhoud({ projectTitel, introductieHtml, werkzaamhedenHtml, instructie }) {
-  const { plan } = await maakWijzigingsplan({ projectTitel, werkzaamhedenHtml, instructie });
-  return voerWijzigingsplanUit({ projectTitel, introductieHtml, werkzaamhedenHtml, plan });
+async function wijzigOfferteInhoud({ projectTitel, introductieHtml, werkzaamhedenHtml, instructie, bedrijfsnaam }) {
+  const { plan } = await maakWijzigingsplan({ projectTitel, werkzaamhedenHtml, instructie, bedrijfsnaam });
+  return voerWijzigingsplanUit({ projectTitel, introductieHtml, werkzaamhedenHtml, plan, bedrijfsnaam });
 }
 
 function wacht(ms) {
@@ -406,7 +416,7 @@ async function mapMetBeperkteGelijktijdigheid(items, limiet, fn) {
   return resultaten;
 }
 
-async function genereerOfferteInhoud({ projectTitel, werkomschrijvingTekst, extraInstructie }) {
+async function genereerOfferteInhoud({ projectTitel, werkomschrijvingTekst, extraInstructie, bedrijfsnaam }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     const err = new Error('ANTHROPIC_API_KEY niet geconfigureerd');
@@ -416,13 +426,14 @@ async function genereerOfferteInhoud({ projectTitel, werkomschrijvingTekst, extr
 
   const client = new Anthropic({ apiKey });
   const extraTekst = extraInstructieTekst(extraInstructie);
+  const naam = bedrijfsnaam || 'RJ Bouwgroep';
 
   // Stap 1: overzicht (introductie + hoofdstukindeling) — de omvang hiervan
   // schaalt met het AANTAL hoofdstukken, niet met de lengte van de
   // werkomschrijving (zie toelichting bovenaan dit bestand), vandaar een
   // ruimere limiet dan de losse hoofdstuk-aanroepen hieronder.
   const overzicht = await tooluseCall(client, {
-    system: OUTLINE_SYSTEM_PROMPT,
+    system: outlineSystemPrompt(naam),
     tool: OUTLINE_TOOL,
     maxTokens: 8000,
     userContent: `Project: ${projectTitel}\n\nRuwe tekst met werkzaamheden:\n${werkomschrijvingTekst}${extraTekst}`
@@ -441,7 +452,7 @@ async function genereerOfferteInhoud({ projectTitel, werkomschrijvingTekst, extr
   const secties = await mapMetBeperkteGelijktijdigheid(hoofdstukken, 4, async (hoofdstuk, index) => {
     const nummer = index + 1;
     const result = await tooluseCall(client, {
-      system: HOOFDSTUK_SYSTEM_PROMPT,
+      system: hoofdstukSystemPrompt(naam),
       tool: chapterTool(nummer),
       maxTokens: 4000,
       userContent: `Project: ${projectTitel}\n\nVolledige oorspronkelijke werkomschrijving:\n${werkomschrijvingTekst}${extraTekst}\n\nSchrijf nu hoofdstuk ${nummer}: "${hoofdstuk.titel}".\nScope van dit hoofdstuk: ${hoofdstuk.scope}`

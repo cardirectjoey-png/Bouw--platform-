@@ -7,7 +7,9 @@
 
 const Anthropic = require('@anthropic-ai/sdk');
 
-const SYSTEM_PROMPT = `Je vat voor RJ Bouwgroep (bouwbedrijf) een binnengekomen aanvraag samen voor op het dashboard, zodat een medewerker in één oogopslag ziet wat de klant wil. Schrijf maximaal twee korte zinnen in zakelijk Nederlands: wat wil de klant precies (het project/de klus), en eventuele bijzonderheden zoals haast, een genoemd budget of iets dat opvalt. Geen aanhef, geen opsomming, geen aanbevelingen — alleen de samenvatting zelf. Baseer je uitsluitend op de aangeleverde gegevens, verzin niets.`;
+function systemPrompt(bedrijfsnaam) {
+  return `Je vat voor ${bedrijfsnaam} (bouwbedrijf) een binnengekomen aanvraag samen voor op het dashboard, zodat een medewerker in één oogopslag ziet wat de klant wil. Schrijf maximaal twee korte zinnen in zakelijk Nederlands: wat wil de klant precies (het project/de klus), en eventuele bijzonderheden zoals haast, een genoemd budget of iets dat opvalt. Geen aanhef, geen opsomming, geen aanbevelingen — alleen de samenvatting zelf. Baseer je uitsluitend op de aangeleverde gegevens, verzin niets.`;
+}
 
 const TOOL = {
   name: 'aanvraag_samenvatting',
@@ -21,7 +23,7 @@ const TOOL = {
   }
 };
 
-async function genereerAanvraagSamenvatting({ naam, dienst, gewenstePeriode, indicatieBudget, omschrijvingProject }) {
+async function genereerAanvraagSamenvatting({ naam, dienst, gewenstePeriode, indicatieBudget, omschrijvingProject, bedrijfsnaam }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     const err = new Error('ANTHROPIC_API_KEY niet geconfigureerd');
@@ -42,7 +44,7 @@ async function genereerAanvraagSamenvatting({ naam, dienst, gewenstePeriode, ind
   const response = await client.messages.create({
     model: 'claude-sonnet-5',
     max_tokens: 300,
-    system: SYSTEM_PROMPT,
+    system: systemPrompt(bedrijfsnaam || 'RJ Bouwgroep'),
     tools: [TOOL],
     tool_choice: { type: 'tool', name: 'aanvraag_samenvatting' },
     messages: [{ role: 'user', content: gegevens }]

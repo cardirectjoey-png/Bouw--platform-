@@ -20,7 +20,7 @@ const { requireSession } = require('./_lib/auth');
 const { sql, ensureSchema } = require('./_lib/db');
 const { berekenPrijsTotalen, formatEuro } = require('./_lib/prijs-helpers');
 const { sendEmail } = require('./_lib/email');
-const { esc, layout, button, signature, paragraphsHtml } = require('./_lib/email-templates');
+const { esc, layout, button, signature, paragraphsHtml, resolveLogoUrl } = require('./_lib/email-templates');
 const { genereerHerinneringstekst } = require('./_lib/factuur-herinnering-ai');
 const { verstuurVerkoopfactuurNaarSnelstart } = require('./_lib/snelstart');
 const { stuurBetaalBevestigingMail } = require('./_lib/factuur-betaald-mail');
@@ -230,12 +230,10 @@ async function meldCronProblemen({ baseUrl, resultaat, fouten }) {
     subject: 'Let op: de dagelijkse factuurtaak had problemen',
     html: layout({
       title: 'Dagelijkse factuurtaak — problemen',
-      logoUrl: `${baseUrl}/assets/logo-web.png`,
       bodyHtml:
         '<p>De automatische dagelijkse taak (betalingsherinneringen, geplande termijnfacturen en de backup) liep tegen het volgende aan:</p>' +
         `<ul>${regels.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` +
-        '<p>Controleer de Vercel-logs voor meer details.</p>' +
-        signature()
+        '<p>Controleer de Vercel-logs voor meer details.</p>'
     })
   });
 }
@@ -448,9 +446,11 @@ async function maakTermijnFactuur({ offerteId, percentage, omschrijving, factuur
 // geplande termijnfactuur na het aanmaken ook meteen verstuurt.
 async function stuurFactuurMailIntern({ factuurId, baseUrl, customBericht, bedrijfId }) {
   const { rows } = await sql`
-    SELECT f.id, f.factuur_nummer, f.token, f.bedrag_incl, f.credit_van_factuur_id, k.klantnaam, k.email
+    SELECT f.id, f.factuur_nummer, f.token, f.bedrag_incl, f.credit_van_factuur_id, k.klantnaam, k.email,
+      b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url_email, b.website_url
     FROM facturen f
     JOIN klanten k ON k.id = f.klant_id
+    JOIN bedrijven b ON b.id = f.bedrijf_id
     WHERE f.id = ${factuurId} AND f.bedrijf_id = ${bedrijfId}
   `;
   if (!rows.length) { const err = new Error('Factuur niet gevonden'); err.status = 404; throw err; }
@@ -471,21 +471,24 @@ async function stuurFactuurMailIntern({ factuurId, baseUrl, customBericht, bedri
   const bodyTekstHtml = customBericht
     ? paragraphsHtml(customBericht)
     : isCredit
-      ? `<p>Hierbij ontvangt u <strong>${esc(factuurLabel)}</strong> van RJ Bouwgroep, ter waarde van &euro; ${esc(formatEuro(Math.abs(factuur.bedrag_incl)))} (incl. btw). Dit bedrag wordt verrekend met openstaande facturen, of anders met u afgestemd.</p>`
-      : `<p>Hierbij ontvangt u <strong>${esc(factuurLabel)}</strong> van RJ Bouwgroep, ter waarde van &euro; ${esc(formatEuro(factuur.bedrag_incl))} (incl. btw). Via onderstaande knop kunt u de factuur bekijken en direct online betalen.</p>`;
+      ? `<p>Hierbij ontvangt u <strong>${esc(factuurLabel)}</strong> van ${esc(factuur.bedrijfsnaam)}, ter waarde van &euro; ${esc(formatEuro(Math.abs(factuur.bedrag_incl)))} (incl. btw). Dit bedrag wordt verrekend met openstaande facturen, of anders met u afgestemd.</p>`
+      : `<p>Hierbij ontvangt u <strong>${esc(factuurLabel)}</strong> van ${esc(factuur.bedrijfsnaam)}, ter waarde van &euro; ${esc(formatEuro(factuur.bedrag_incl))} (incl. btw). Via onderstaande knop kunt u de factuur bekijken en direct online betalen.</p>`;
 
   const emailResult = await sendEmail({
     to: factuur.email,
-    subject: `Uw ${isCredit ? 'creditfactuur' : 'factuur'} van RJ Bouwgroep — ${factuurLabel}`,
+    subject: `Uw ${isCredit ? 'creditfactuur' : 'factuur'} van ${factuur.bedrijfsnaam} — ${factuurLabel}`,
     html: layout({
       title: isCredit ? 'Uw creditfactuur' : 'Uw factuur',
-      logoUrl: `${baseUrl}/assets/logo-web.png`,
+      bedrijfsnaam: factuur.bedrijfsnaam,
+      contactEmail: factuur.bedrijf_contact_email,
+      websiteUrl: factuur.website_url,
+      logoUrl: resolveLogoUrl(factuur.logo_url_email, baseUrl),
       bodyHtml:
         `<p>Beste ${esc(factuur.klantnaam || '')},</p>` +
         bodyTekstHtml +
         button(isCredit ? 'Bekijk uw creditfactuur' : 'Bekijk en betaal uw factuur', link) +
         `<p style="margin-top:26px;">Heeft u vragen? Neem gerust contact met ons op.</p>` +
-        signature()
+        signature(factuur.bedrijfsnaam)
     })
   });
 
@@ -601,9 +604,11 @@ async function handleCron(req, res) {
 
   try {
     const { rows: openFacturen } = await sql`
-      SELECT f.id, f.factuur_nummer, f.token, f.bedrag_incl, f.vervaldatum, k.klantnaam, k.email
+      SELECT f.id, f.factuur_nummer, f.token, f.bedrag_incl, f.vervaldatum, k.klantnaam, k.email,
+        b.naam AS bedrijfsnaam, b.contact_email AS bedrijf_contact_email, b.logo_url_email, b.website_url
       FROM facturen f
       JOIN klanten k ON k.id = f.klant_id
+      JOIN bedrijven b ON b.id = f.bedrijf_id
       WHERE f.status = 'Open' AND f.herinnering1_verzonden_op IS NULL
         AND f.vervaldatum IS NOT NULL AND f.credit_van_factuur_id IS NULL
     `;
@@ -617,14 +622,17 @@ async function handleCron(req, res) {
           subject: `Betalingsherinnering — ${factuurLabel}`,
           html: layout({
             title: 'Betalingsherinnering',
-            logoUrl: `${baseUrl}/assets/logo-web.png`,
+            bedrijfsnaam: f.bedrijfsnaam,
+            contactEmail: f.bedrijf_contact_email,
+            websiteUrl: f.website_url,
+            logoUrl: resolveLogoUrl(f.logo_url_email, baseUrl),
             bodyHtml:
               `<p>Beste ${esc(f.klantnaam || '')},</p>` +
               `<p>Mogelijk is dit u ontschoten: <strong>${esc(factuurLabel)}</strong>, ter waarde van &euro; ${esc(formatEuro(f.bedrag_incl))}, hebben wij nog niet ontvangen.</p>` +
               `<p>Zou u het bedrag op korte termijn willen overmaken? Via onderstaande knop vindt u de factuur nogmaals terug.</p>` +
               button('Bekijk en betaal uw factuur', link) +
               `<p style="margin-top:26px;">Heeft u de betaling al gedaan? Dan kunt u dit bericht als niet verzonden beschouwen.</p>` +
-              signature()
+              signature(f.bedrijfsnaam)
           })
         });
         if (emailResult.skipped || emailResult.ok === false) throw new Error(emailResult.detail || 'E-mail niet verzonden');
@@ -924,7 +932,8 @@ module.exports = async function handler(req, res) {
             factuurNummer: f.factuur_nummer,
             bedragLabel: `€ ${formatEuro(f.bedrag_incl)}`,
             vervaldatumLabel: f.vervaldatum || '(onbekend)',
-            dagenTeLaat
+            dagenTeLaat,
+            bedrijfsnaam: sessie.naam
           });
         } catch (err) {
           if (err.code === 'NO_API_KEY') {
@@ -1161,7 +1170,7 @@ module.exports = async function handler(req, res) {
       let omschrijvingHtml = '';
       if (ruweTekst) {
         try {
-          const resultaat = await genereerMeerwerkOmschrijving({ ruweTekst, feedback: str(body.feedback) });
+          const resultaat = await genereerMeerwerkOmschrijving({ ruweTekst, feedback: str(body.feedback), bedrijfsnaam: sessie.naam });
           omschrijvingHtml = resultaat.omschrijvingHtml;
         } catch (err) {
           if (err.code === 'NO_API_KEY') {
@@ -1197,7 +1206,9 @@ module.exports = async function handler(req, res) {
         prijsregels,
         factuurpartij: klant.factuurpartij,
         magOnlineBetalen: false,
-        werkzaamhedenHtml: formulierReferentieHtml + omschrijvingHtml
+        werkzaamhedenHtml: formulierReferentieHtml + omschrijvingHtml,
+        bedrijfsnaam: sessie.naam,
+        logoUrl: sessie.logoUrl
       });
 
       try {

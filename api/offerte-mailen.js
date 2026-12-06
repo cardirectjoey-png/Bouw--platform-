@@ -6,7 +6,7 @@
 const { requireSession } = require('./_lib/auth');
 const { sql, ensureSchema } = require('./_lib/db');
 const { sendEmail } = require('./_lib/email');
-const { esc, layout, button, signature } = require('./_lib/email-templates');
+const { esc, layout, button, signature, resolveLogoUrl } = require('./_lib/email-templates');
 
 function getBaseUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || 'https';
@@ -63,16 +63,19 @@ module.exports = async function handler(req, res) {
 
     const emailResult = await sendEmail({
       to: offerte.email,
-      subject: `Uw offerte van RJ Bouwgroep — ${offerteLabel}`,
+      subject: `Uw offerte van ${sessie.naam} — ${offerteLabel}`,
       html: layout({
         title: 'Uw offerte',
-        logoUrl: `${baseUrl}/assets/logo-web.png`,
+        bedrijfsnaam: sessie.naam,
+        contactEmail: sessie.contactEmail,
+        websiteUrl: sessie.websiteUrl,
+        logoUrl: resolveLogoUrl(sessie.logoUrlEmail, baseUrl),
         bodyHtml:
           `<p>Beste ${esc(offerte.klantnaam || '')},</p>` +
-          `<p>Bedankt voor uw aanvraag. Hierbij ontvangt u <strong>${esc(offerteLabel)}</strong> van RJ Bouwgroep. Via onderstaande knop kunt u de offerte bekijken; gaat u akkoord, dan kunt u dit gelijk op die pagina bevestigen.</p>` +
+          `<p>Bedankt voor uw aanvraag. Hierbij ontvangt u <strong>${esc(offerteLabel)}</strong> van ${esc(sessie.naam)}. Via onderstaande knop kunt u de offerte bekijken; gaat u akkoord, dan kunt u dit gelijk op die pagina bevestigen.</p>` +
           button('Bekijk uw offerte', link) +
           `<p style="margin-top:26px;">Heeft u vragen? Neem gerust contact met ons op.</p>` +
-          signature()
+          signature(sessie.naam)
       })
     });
 
