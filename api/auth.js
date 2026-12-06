@@ -132,6 +132,7 @@ async function stuurTweedeStapCode(req, res, bedrijf, ip) {
   const emailResult = await sendEmail({
     to: notificationEmail,
     subject: `Inlogcode voor het ${bedrijf.naam}-dashboard`,
+    fromName: bedrijf.naam,
     html: layout({
       title: 'Inlogcode',
       bedrijfsnaam: bedrijf.naam,

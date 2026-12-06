@@ -1041,6 +1041,8 @@ module.exports = async function handler(req, res) {
       const emailResult = await sendEmail({
         to: ontvanger,
         subject: `Planning van ${sessie.naam}${offerteLabel}`,
+        fromName: sessie.naam,
+        replyTo: sessie.contactEmail,
         html: layout({
           title: 'Planning',
           bedrijfsnaam: sessie.naam,
@@ -1361,6 +1363,8 @@ module.exports = async function handler(req, res) {
       const emailResult = await sendEmail({
         to: ontvanger,
         subject: `${soortLabel}: ${r.titel}${offerteLabel}${filterLabelPlain}`,
+        fromName: sessie.naam,
+        replyTo: sessie.contactEmail,
         html: layout({
           title: soortLabel,
           bedrijfsnaam: sessie.naam,

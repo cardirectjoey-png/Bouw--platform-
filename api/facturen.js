@@ -478,6 +478,8 @@ async function stuurFactuurMailIntern({ factuurId, baseUrl, customBericht, bedri
   const emailResult = await sendEmail({
     to: factuur.email,
     subject: `Uw ${isCredit ? 'creditfactuur' : 'factuur'} van ${factuur.bedrijfsnaam} — ${factuurLabel}`,
+    fromName: factuur.bedrijfsnaam,
+    replyTo: factuur.bedrijf_contact_email,
     html: layout({
       title: isCredit ? 'Uw creditfactuur' : 'Uw factuur',
       bedrijfsnaam: factuur.bedrijfsnaam,
@@ -624,6 +626,8 @@ async function handleCron(req, res) {
         const emailResult = await sendEmail({
           to: f.email,
           subject: `Betalingsherinnering — ${factuurLabel}`,
+          fromName: f.bedrijfsnaam,
+          replyTo: f.bedrijf_contact_email,
           html: layout({
             title: 'Betalingsherinnering',
             bedrijfsnaam: f.bedrijfsnaam,

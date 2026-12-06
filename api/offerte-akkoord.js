@@ -88,6 +88,8 @@ module.exports = async function handler(req, res) {
       emailResults.klant = await sendEmail({
         to: offerte.email,
         subject: `Bedankt voor uw akkoord — ${offerteLabel}`,
+        fromName: offerte.bedrijfsnaam,
+        replyTo: offerte.bedrijf_contact_email,
         html: layout({
           title: 'Bedankt voor uw akkoord',
           bedrijfsnaam: offerte.bedrijfsnaam,

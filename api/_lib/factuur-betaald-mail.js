@@ -80,6 +80,8 @@ async function stuurBetaalBevestigingMail({ factuurId, baseUrl }) {
     const emailResult = await sendEmail({
       to: f.email,
       subject: `Bedankt voor uw betaling — ${factuurLabel}`,
+      fromName: f.bedrijfsnaam,
+      replyTo: f.bedrijf_contact_email,
       html: layout({
         title: 'Bedankt voor uw betaling',
         bedrijfsnaam: f.bedrijfsnaam,
