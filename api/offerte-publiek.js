@@ -237,10 +237,9 @@ module.exports = async function handler(req, res) {
       res.status(200).send(pdfBuffer);
     } catch (err) {
       console.error('Genereren offerte-PDF mislukt:', err);
-      // Tijdelijk ook de foutmelding zelf meesturen (i.p.v. alleen een vaste
-      // tekst) zodat een mislukte PDF-generatie op productie te herleiden is
-      // zonder in de Vercel-logs te hoeven kijken.
-      res.status(502).send('PDF genereren mislukt: ' + (err && err.message ? err.message : String(err)));
+      // Details staan in de Vercel-logs (console.error hierboven), niet in
+      // het antwoord: dit endpoint is openbaar.
+      res.status(502).send('PDF genereren mislukt. Probeer het later opnieuw.');
     }
     return;
   }

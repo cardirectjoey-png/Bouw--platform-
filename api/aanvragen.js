@@ -11,8 +11,21 @@ const { genereerAanvraagSamenvatting } = require('./_lib/aanvraag-ai');
 const { sendEmail } = require('./_lib/email');
 const { esc, layout, signature, resolveLogoUrl } = require('./_lib/email-templates');
 
-function str(v) {
-  return typeof v === 'string' ? v.trim() : '';
+// max: maximale lengte per veld — het formulier is openbaar, dus nooit
+// onbeperkt lange tekst opslaan of naar de AI-samenvatting sturen.
+function str(v, max = 200) {
+  return typeof v === 'string' ? v.trim().slice(0, max) : '';
+}
+
+// Openbaar formulier: max. MAX_AANVRAGEN_PER_IP inzendingen per IP per
+// AANVRAAG_VENSTER_MS (zie aanvraag_pogingen in _lib/db.js).
+const AANVRAAG_VENSTER_MS = 60 * 60 * 1000; // 1 uur
+const MAX_AANVRAGEN_PER_IP = 5;
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length) return fwd.split(',')[0].trim();
+  return (req.socket && req.socket.remoteAddress) || '';
 }
 
 function getBaseUrl(req) {
@@ -48,7 +61,7 @@ module.exports = async function handler(req, res) {
     await ensureSchema();
   } catch (err) {
     console.error('Database niet bereikbaar:', err);
-    res.status(500).json({ error: 'Server misconfigured', detail: String(err && err.message || err) });
+    res.status(500).json({ error: 'Server misconfigured' });
     return;
   }
 
@@ -66,8 +79,8 @@ module.exports = async function handler(req, res) {
       return;
     }
 
-    const naam = str(body.naam);
-    const telefoon = str(body.telefoon);
+    const naam = str(body.naam, 120);
+    const telefoon = str(body.telefoon, 40);
     if (!naam || !telefoon) {
       res.status(400).json({ error: 'Naam en telefoonnummer zijn verplicht' });
       return;
@@ -78,7 +91,7 @@ module.exports = async function handler(req, res) {
     const type = str(body.type) || null;
     const periode = str(body.periode) || null;
     const budget = str(body.budget) || null;
-    const bericht = str(body.bericht) || null;
+    const bericht = str(body.bericht, 5000) || null;
 
     const slug = typeof req.query.bedrijf === 'string' && req.query.bedrijf.trim() ? req.query.bedrijf.trim() : 'rjbouwgroep';
     let bedrijf;
@@ -96,6 +109,25 @@ module.exports = async function handler(req, res) {
     if (!bedrijf) {
       res.status(400).json({ error: 'Onbekend bedrijf' });
       return;
+    }
+
+    // Rate-limit per IP. Lukt de check niet (database-probleem), dan de
+    // aanvraag gewoon doorlaten: een echte klant mag nooit geweigerd worden
+    // door een storing in deze extra beveiligingslaag.
+    const ip = getClientIp(req);
+    try {
+      const vensterStart = new Date(Date.now() - AANVRAAG_VENSTER_MS);
+      const { rows } = await sql`
+        SELECT COUNT(*) AS aantal FROM aanvraag_pogingen WHERE ip = ${ip} AND op > ${vensterStart}
+      `;
+      if (Number(rows[0].aantal) >= MAX_AANVRAGEN_PER_IP) {
+        res.status(429).json({ error: 'Te veel aanvragen verstuurd. Probeer het later opnieuw of neem telefonisch contact op.' });
+        return;
+      }
+      await sql`INSERT INTO aanvraag_pogingen (ip) VALUES (${ip})`;
+      await sql`DELETE FROM aanvraag_pogingen WHERE op < now() - interval '1 day'`;
+    } catch (err) {
+      console.error('Rate-limit-check aanvraagformulier mislukt (gaat door zonder limiet):', err);
     }
 
     try {
