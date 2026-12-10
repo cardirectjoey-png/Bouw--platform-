@@ -345,6 +345,17 @@ function ensureSchema() {
         )
       `,
       sql`CREATE INDEX IF NOT EXISTS login_pogingen_ip_op_idx ON login_pogingen (ip, op)`,
+      // Rate-limit voor het OPENBARE offerteformulier (zie api/aanvragen.js):
+      // elke inzending kost een mail en een AI-aanroep, dus spam per IP
+      // afremmen. Rijen ouder dan een dag worden daar meteen opgeruimd.
+      sql`
+        CREATE TABLE IF NOT EXISTS aanvraag_pogingen (
+          id SERIAL PRIMARY KEY,
+          ip TEXT NOT NULL,
+          op TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `,
+      sql`CREATE INDEX IF NOT EXISTS aanvraag_pogingen_ip_op_idx ON aanvraag_pogingen (ip, op)`,
       // Tweede stap van het inloggen (2FA): na een juist wachtwoord wordt
       // hier een (gehashte) 6-cijferige code met korte geldigheid in
       // opgeslagen, gemaild naar de beheer-inbox — zie handleTweedeStap in

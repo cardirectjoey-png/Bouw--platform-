@@ -1434,7 +1434,9 @@
   function esc(s) {
     var d = document.createElement('div');
     d.textContent = s == null ? '' : String(s);
-    return d.innerHTML;
+    // Ook " en ' escapen: esc() wordt ook binnen attributen gebruikt
+    // (value="...", title="..."), en innerHTML laat aanhalingstekens staan.
+    return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   // Klantnaam bij een klant-id opzoeken voor in bevestigingspopups (bv. "Weet

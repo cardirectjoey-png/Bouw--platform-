@@ -116,6 +116,6 @@ module.exports = async function handler(req, res) {
     res.status(200).json({ ok: true, emailResults });
   } catch (err) {
     console.error('Verwerken akkoord mislukt:', err);
-    res.status(502).json({ error: 'Verwerken mislukt', detail: String(err && err.message || err) });
+    res.status(502).json({ error: 'Verwerken mislukt' });
   }
 };
